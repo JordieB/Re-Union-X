@@ -60,3 +60,50 @@ const win = (id, resultType) => {
 const weekly = id => player(id).presents.filter(x=>x.comment.startsWith('PvP week prize'));
 const oldRank = () => [...g.inspect().ladder.get('2:7').entries.values()]
   .sort((a,b)=>a.rank-b.rank).map(x=>[x.id,x.rank,x.point]);
+if (process.argv[2]==='initial') {
+  call(2,'/pvp/entry',{});
+  call(1,'/pvp/entry',{});
+  assert.equal(win(1,1),'1:1');
+  assert.equal(win(2,2),'2:1');
+  assert.equal(win(2),'2:2'); // never settled before rollover
+  assert.deepEqual(oldRank(),[[1,1,100],[2,2,10]]);
+  assert.equal(weekly(1).length,0);
+  assert.equal(player(2).pending,'2:2');
+} else if (process.argv[2]==='rollover') {
+  fail=item=>item.type==='present' && item.fields[1]===124;
+  assert.throws(()=>call(1,'/pvp'),/synthetic award failure/);
+  assert.equal(weekly(1).length,0);
+  assert.equal(player(1).pvp.settledBefore,2);
+  assert.equal(player(1).pvp.results?.length || 0,0);
+  assert.equal(player(1).presentLastId,2);
+  assert.deepEqual(oldRank(),[[1,1,100],[2,2,10]]);
+  fail=null;
+  call(1,'/pvp');
+  assert.deepEqual(weekly(1).map(x=>[x.userPresentId,x.resourceId,x.number]), [[3,123,5],[4,124,1]]);
+  const late=call(2,'/pvp/clear',{battleReceipt:'2:2',resultType:1});
+  assert.equal(late.status,409);
+  assert.equal(late.body.error,'Expired PvP battle receipt');
+  assert.equal(player(2).pending,null);
+  assert.equal(player(2).pvp.battle,null);
+  assert.deepEqual(oldRank(),[[1,1,100],[2,2,10]]);
+  assert.deepEqual(weekly(2).map(x=>[x.resourceId,x.number]),[[125,1]]);
+  assert.equal(player(1).pvp.results.length,1);
+  assert.equal(player(2).pvp.results.length,1);
+  for (const [id,rank,bracket] of [[1,1,31],[2,2,32]]) {
+    const popup=call(id,'/ranking/reward/check',{type:6}).body;
+    assert.equal(popup.lastRankingResults[0].lastRank,rank);
+    assert.deepEqual(popup.rankingRewardIds,[bracket]);
+    assert.deepEqual(call(id,'/ranking/reward/check',{type:6}).body.lastRankingResults,[]);
+  }
+} else {
+  assert.deepEqual(oldRank(),[[1,1,100],[2,2,10]]);
+  for (const [id,count] of [[1,2],[2,1]]) {
+    assert.deepEqual(call(id,'/ranking/reward/check',{type:6}).body.lastRankingResults,[]);
+    assert.equal(weekly(id).length,count);
+    assert.equal(player(id).pvp.settledBefore,3);
+  }
+  assert.equal(call(2,'/pvp/clear',{battleReceipt:'2:2',resultType:1}).status,409);
+  assert.deepEqual(oldRank(),[[1,1,100],[2,2,10]]);
+}
+g.close();
+console.log('PASS weekly ' + process.argv[2]);
