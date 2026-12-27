@@ -541,14 +541,44 @@ function createHandler(logOut, transmit, address) {
         }
         const rkey = d.kind === 'REQUEST' && d.op === 226 && peer.role === 'game' ? 'game226' : d.op;
         if (d.kind === 'REQUEST' && RESPONDERS[rkey]) {
+          // The ACK is already queued. Admit or update once per reliable command.
+          if ([225, 226, 252].includes(d.op) && (c.type === T.RELIABLE || c.type === T.FRAGMENT)) {
+            const sequence = c.type === T.FRAGMENT ? c.payload.readUInt32BE(0) : c.seq;
+            if (partyLaunch.repeatedRequest(peer, rkey, c.channel, sequence, body)) {
+              log('[party-retry] op=' + d.op + ' channel=' + c.channel + ' seq=' + sequence);
+              continue;
+            }
+          }
           let raw = {};
           try { raw = readParamsRaw(body, { p: 3 }); } catch { /* only for the raw responders */ }
-          const r = RESPONDERS[rkey](peer, d.params, raw);
+          const unreliable = c.type === T.UNRELIABLE ? c.channel : undefined;
+          const a = peer.partyRound;
+          if (c.serial != null && rkey === 253 && d.params[244] === 3 && a?.stream && !a.closed)
+            log(`[party-input] actor=${a.actor} room=${a.ticket.choice.roomId} channel=${c.channel} seq=${c.serial}`);
+          const r = RESPONDERS[rkey](peer, d.params, raw, unreliable, pktTime);
           if (r) {
+            if (r.echo) { replies.push(...partyCommands(peer, c.channel, r.echo, unreliable)); continue; }
+            const open = rkey === 'game226' && r.raw && peer.partyRound
+              ? () => openParty(peer, r.raw, c.channel, challenge) : undefined;
+            if (r.defer) { peer.pendingParty = { r, channel: c.channel, at: Date.now(), session: r.defer };
+              peer.pendingParty.open = open;
+              peer.partyOwner = r.defer;
+              peer.partyAck = null;
+              if (!peer.pendingPartyTimer) {
+                peer.pendingPartyTimer = setInterval(() => {
+                  const outgoing = drainPendingParty(peer);
+                  if (outgoing.length) send(peer, outgoing, challenge);
+                }, 15);
+                peer.pendingPartyTimer.unref();
+              }
+              continue; }
+            open?.();
             const msg = r.raw
               ? Buffer.concat([Buffer.from([0xf3, 3, d.op, (r.rc || 0) >> 8 & 255, (r.rc || 0) & 255, 0x2a]), wParamsRaw(r.raw)])
               : opResponse(r.op || d.op, r.rc || 0, r.dbg, r.params);
-            replies.push(...relCmds(peer, c.channel, msg));
+            const responseCmds = relCmds(peer, c.channel, msg);
+            if (rkey === 'game226' && peer.room?.actors.length === 2) trackPartyAck(peer, c.channel, responseCmds);
+            replies.push(...responseCmds);
             for (const ev of r.events || []) {
               replies.push(...relCmds(peer, c.channel, ev.raw ? Buffer.concat([Buffer.from([0xf3, 4, ev.code]), wParamsRaw(ev.raw)]) : eventMsg(ev.code, ev.params)));
             }
@@ -557,6 +587,7 @@ function createHandler(logOut, transmit, address) {
         }
       }
     }
+    replies.push(...drainPendingParty(peer));
     if (peer && replies.length) send(peer, replies, challenge);
   }
 
@@ -580,7 +611,7 @@ function startPhoton(port, logOut = console.log, address) {
   if (process.env.KHUX_PHOTON_THREAD !== '0') {
     try {
       const { Worker } = require('worker_threads');
-      const w = new Worker(__filename, { workerData: { photonPort: port, photonAddress: address } });
+      const w = partyLaunch.bridge.spawn(Worker, __filename, { photonPort: port, photonAddress: address });
       w.on('message', (a) => logOut(...a));
       w.on('error', (e) => logOut(`[photon] thread error: ${e.message}`));
       w.unref();
@@ -608,6 +639,7 @@ function startSocket(port, logOut, address) {
 {
   let wt = null;
   try { wt = require('worker_threads'); } catch { /* no threads: startPhoton falls back */ }
+  if (wt && !wt.isMainThread && wt.workerData?.partyPort) partyLaunch.bridge.attach(wt.workerData.partyPort);
   if (wt && !wt.isMainThread && wt.workerData && wt.workerData.photonPort) {
     startSocket(wt.workerData.photonPort, (...a) => wt.parentPort.postMessage(a.map((x) => (typeof x === 'string' ? x : String(x)))), wt.workerData.photonAddress);
   }
