@@ -90,4 +90,62 @@ try {
   assert.equal(call(guestApi, guest, '1', '/party/application/list').partyApplicants.length, 1);
   assert.equal(call(hostApi, host, '0', '/party/applicant/list').partyApplicants.length, 1);
   assert.equal(call(guestApi, guest, '1', '/party/login').userParty.partyId, 0);
+  const approved = call(hostApi, host, '0', '/party/applicant/agree', { partyApplicantId: applicantId });
+  assert.equal(approved.failedStatus, 0);
+  assert.equal(call(hostApi, host, '0', '/party/applicant/agree', { partyApplicantId: applicantId }).failedStatus, 1);
+  const hostView = call(hostApi, host, '0', '/party/member/list');
+  const guestView = call(guestApi, guest, '1', '/party/member/list');
+  assert.equal(call(guestApi, guest, '1', '/party/login').party.memberCount, 2);
+  assert.equal(call(hostApi, host, '0', '/party').party.memberCount, 2);
+  assert.equal(hostView.party.memberCount, 2);
+  assert.equal(guestView.party.memberCount, 2);
+  assert.equal(hostView.partyUserList.length, 2);
+  assert.equal(guestView.partyUserList.length, 2);
+  assert.equal(guestView.userParty.isLeader, 0);
+  assert.equal(guestView.party.leaderUserId, 1);
+  assert.equal(guestView.userParty.userId, guestView.partyUserList[0].supportUserId);
+  assert.equal(call(guestApi, guest, '1', '/party/search/active').partyList.length, 0);
+  assert.equal(hostView.userParty.isLeader, 1);
+  assert.notEqual(hostView.partyUserList[0].supportUserId, hostView.partyUserList[1].supportUserId);
+  // The event screen lists the other player's avatar independently of the start button.
+  const multi = require('./multi').makeMulti({ ret: () => ({}), publicHost: () => 'example.invalid',
+    masterRows: name => name === 'multi' ? [{ multiId: 5, bannerUrl: '/banner' }] : [],
+    send: (_, code, data) => { assert.equal(code, 200); return data; } });
+  process.env.KHUX_PARTY_DIR = directory;
+  for (const slot of ['0', '1']) {
+    process.env.KHUX_PARTY_SLOT = slot;
+    assert.equal(require('./party-pair-view').view().party.memberCount, 2);
+    const status = multi.respond('multistatus', {});
+    const other = slot === '0' ? 2 : 1;
+    assert.deepEqual(status.multiUsers.map(u => [u.userId, u.supportUserId, u.userAvatar]), [[other, other, {}]]);
+    assert.equal(status.multiEvents[0].bannerUrl, '/banner');
+  }
+  call(hostApi, host, '0', '/party/login');
+  assert.equal(call(guestApi, guest, '1', '/party/leave').userParty.partyId, 0);
+  assert.deepEqual(multi.respond('multistatus', {}).multiUsers, []);
+  assert.equal(call(guestApi, guest, '1', '/party/search/active').partyList[0].party.memberCount, 1);
+  assert.equal(call(hostApi, host, '0', '/party/member/list').partyUserList.length, 1);
+  call(guestApi, guest, '1', '/party/application/160310', { partyId: 1 });
+  call(hostApi, host, '0', '/party/leave');
+  assert.deepEqual(roster(1).partyUserList, []);
+  assert.equal(call(guestApi, guest, '1', '/party/application/list').partyApplicants.length, 0);
+  host.party = { name: 'Recreated', message: '', playStyle: 0, agreeType: 0, createDate: Date.now() + 1000 };
+  call(hostApi, host, '0', '/party/login');
+  assert.equal(call(hostApi, host, '0', '/party/applicant/list').partyApplicants.length, 0);
+  call(hostApi, host, '0', '/party/update', { agreeType: 1 });
+  const auto = call(guestApi, guest, '1', '/party/application/160310', { partyId: 1 });
+  assert.equal(auto.failedStatus, 0);
+  assert.equal(auto.userParty.isJoin, 1);
+  assert.equal(auto.party.memberCount, 2);
+  assert.equal(call(guestApi, guest, '1', '/party/member/list').partyUserList.length, 2);
+  assert.equal(call(guestApi, guest, '1', '/party/application/160310', { partyId: 1 }).failedStatus, 1);
+  assert.equal(call(guestApi, guest, '1', '/party/leave').userParty.partyId, 0);
+  assert.equal(call(hostApi, host, '0', '/party/member/list').partyUserList.length, 1);
+  const isolated = call(guestApi, guest, '1', '/party/application/160310', { partyId: 1 });
+  call(guestApi, guest, '1', '/party/create', { name: 'Separate Party' });
+  assert.equal(call(hostApi, host, '0', '/party/applicant/agree',
+    { partyApplicantId: isolated.partyApplicant.partyApplicantId }).failedStatus, 1);
+  assert.equal(call(hostApi, host, '0', '/party/member/list').partyUserList.length, 1);
+  assert.equal(call(guestApi, guest, '1', '/party/member/list').partyUserList.length, 1);
+  console.log('PASS party membership');
 } finally { fs.rmSync(directory, { recursive: true, force: true }); }
