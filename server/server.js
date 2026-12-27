@@ -2919,7 +2919,7 @@ function respondUserProfile(res) {
     },
     linkPlatformId: '',
     isLinkThumbnail: 0,
-    userColosseumRanking: {
+    userColosseumRanking: (weeklyBoard && colosseum().profile()) || {
       colosseumStageId: 0, colosseumStatus: 0, rank: 0,
       userColosseum: { userRank: 0, userStageCount: 0, userStageTotalCount: 0 },
     },
@@ -4173,7 +4173,12 @@ function partyDeps() {
   return { send, ret, serverTime, serverTimeAt, clock, realNow, outTime, player, chatUrl: chatRoutes.CHAT_URL({ publicUrl: PUBLIC_URL }), userObject, userDetailData, userAvatarData, savePlayer, addPresent,
     selfElement: (now, partyId) => selfPlayerElement(now, sharedMedalData(now), partyId),
     keyblade: () => userKeybladeData(favoriteKeyblade()), lastStoryQuest: () => stageNumber(lastStoryStageId()), weeklyLux: () => weeklyLux(),
-    weeklyBoard, onPartyChange: weeklyPartyReset };
+    weeklyBoard, onPartyChange: weeklyPartyReset,
+    colosseumRanks: weeklyBoard && (() => {
+      const season = colosseum().liveSeason();
+      const rows = season ? weeklyBoard.colosseum(season.id, 'members').rows : [];
+      return new Map(rows.map(r => [r.row.userData.user.userId, r.rank]));
+    }) };
 }
 
 // I-365, Weekly missions (missionType 3) are PARTY missions as in the original WW (progress = party total; players
@@ -7769,7 +7774,7 @@ module.exports._test = {
   // server/test-keyblades.js
   kbEvo, ownedKeyblades, grantKeyblade, grantMissingKeyblades, userKeybladesData, userDecksData, masterRows,
   // server/test-keyblade-unlock.js
-  respondUserCreate, respondStageClear, grantDeckSkillExp, skillExpOf, respondMultiClear, // server/test-multi-clear.js
+  respondUserProfile, respondUserCreate, respondStageClear, grantDeckSkillExp, skillExpOf, respondMultiClear, // server/test-multi-clear.js
   multiAchievement, multi, // server/test-achievements.js (Union Cross Progress)
   multiPoiFor, multiEnemyDrops, // server/test-multi-clear.js (Cross Coin drops)
   // server/test-home-banners.js (home banner carousel)

@@ -191,18 +191,28 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
       return { rank: p.tier, stageCount: p.round, stageId: s.stage.stageId[p.stageIndex] || s.stage.stageId[0], useAp: t.ap };
     });
   }
+  function seasonStatus(s, st) {
+    // a finished finite (revamp) season (last round cleared, nothing playable): status 2 makes the client show its own «This event is
+    // unavailable.» while the id, rank and progress stay, so Ranking, Tier Rewards and the boards still open (I-332, user 27-11).
+    // The 128 / 126 answers are not touched: the clear of the last round keeps its result screens
+    const finished = rules.total(s.tiers) !== Infinity && st.last >= rules.total(s.tiers) && rules.playable(s.tiers, st).length === 0;
+    return finished ? STATUS_UNAVAILABLE : STATUS_OPEN;
+  }
+  function profile() {
+    const s = standings && liveSeason();
+    if (!s) return null;
+    const st = stateOf(s);
+    return { colosseumStageId: s.id, colosseumStatus: seasonStatus(s, st),
+      rank: standings(s.id, 'profile').rank, userColosseum: userColosseum(s, st.last) };
+  }
   // GET /colosseum (124)
   function list(res) {
     const s = liveSeason();
     if (!s) return send(res, 200, { ret: ret(), ...unavailable() });
     const st = stateOf(s);
-    // a finished finite (revamp) season (last round cleared, nothing playable): status 2 makes the client show its own «This event is
-    // unavailable.» while the id, rank and progress stay, so Ranking, Tier Rewards and the boards still open (I-332, user 27-11).
-    // The 128 / 126 answers are not touched: the clear of the last round keeps its result screens
-    const finished = rules.total(s.tiers) !== Infinity && st.last >= rules.total(s.tiers) && rules.playable(s.tiers, st).length === 0;
     send(res, 200, {
       ret: ret(),
-      colosseumInfo: { colosseumStageId: s.id, status: finished ? STATUS_UNAVAILABLE : STATUS_OPEN },
+      colosseumInfo: { colosseumStageId: s.id, status: seasonStatus(s, st) },
       colosseumStages: stagesOf(s, st),
       colosseumRank: standings ? standings(s.id, 'list').rank : shownRank(s, st),
       userColosseum: userColosseum(s, st.last),
@@ -485,7 +495,7 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
       complete: stages.every((x) => [1, 2, 3].every((m) => (x.clearMissionIds || []).includes(m))) ? 1 : 0 }];
   }
 
-  return { paidPartPrizes, list, rewardList, start, retire, clear, ranking, liveSeason, coinsOf, spendCoins, tierReached, addCoins, closeDate, weekCloseDate, shownRankNow, seasonBounds, keep, unkeep, catalogCtx, catalogCard,
+  return { paidPartPrizes, profile, list, rewardList, start, retire, clear, ranking, liveSeason, coinsOf, spendCoins, tierReached, addCoins, closeDate, weekCloseDate, shownRankNow, seasonBounds, keep, unkeep, catalogCtx, catalogCard,
     catalogRows, catalogEvents, seasonDetail,
     seasons: () => SEASONS.map((x) => season(x.colosseumStageId)).filter(Boolean) };
 }

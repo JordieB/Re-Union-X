@@ -92,6 +92,10 @@ const tests = {
     }
     try {
       const a = seat(1, port1), b = seat(2, port2);
+      assert.strictEqual(world().c.profile(), null);
+      a.week.storyQuest = 129;
+      assert.strictEqual(a.c.profile(), null);
+      a.week.storyQuest = 200;
       b.win(1);
       assert.deepStrictEqual(a.top(), [[2, 1, 1, 2]]);
       assert.strictEqual(a.call('ranking', '/ranking/colosseum/own').colosseumRankingOwn.rankingStatus, 4);
@@ -121,6 +125,7 @@ const tests = {
       assert.deepStrictEqual(b.top(), original);
       assert.ok(a.c.keep(800).body.ok);
       assert.deepStrictEqual(a.top(), original);
+      assert.strictEqual(a.c.profile().rank, 1);
       const mine = a.call('ranking', '/ranking/colosseum/own').colosseumRankingOwn.rankingDatas;
       assert.deepStrictEqual(mine.map(r => r.userData.user.userId), [1]);
       assert.deepStrictEqual(personal().map(r => r.rank), [1, 1001]);

@@ -16,7 +16,7 @@ function call(api, player, slot, url, body = {}) {
   const kind = api.routePartyRanking(url);
   assert.ok(kind, `${url} is routed`);
   api.respondPartyRanking({
-    player, partyDiscovery: { directory, slot },
+    player, colosseumRanks: player.colosseumRanks, partyDiscovery: { directory, slot },
     send: (r, status, data) => { r.status = status; r.data = data; },
     ret: () => ({ code: 0 }), serverTime: () => '2026-12-22 05:00:00',
     realNow: () => Date.now(), outTime: () => '2026-12-22 05:00:00',
@@ -101,6 +101,12 @@ try {
   assert.equal(guestView.party.memberCount, 2);
   assert.equal(hostView.partyUserList.length, 2);
   assert.equal(guestView.partyUserList.length, 2);
+  host.colosseumRanks = () => new Map([[1, 2], [2, 1]]);
+  guest.colosseumRanks = () => new Map([[2, 1]]);
+  const places = (api, player, slot) => call(api, player, slot, '/party/member/list').partyUserList
+    .map(row => [row.supportUserId, row.userColosseumRanking, row.userPvpRanking]);
+  assert.deepEqual(places(hostApi, host, '0'), [[1, 2, 0], [2, 1, 0]]);
+  assert.deepEqual(places(guestApi, guest, '1'), [[2, 1, 0], [1, 0, 0]]);
   assert.equal(guestView.userParty.isLeader, 0);
   assert.equal(guestView.party.leaderUserId, 1);
   assert.equal(guestView.userParty.userId, guestView.partyUserList[0].supportUserId);

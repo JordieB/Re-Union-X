@@ -147,7 +147,16 @@ function respondPartyRanking(deps, res, kind, p, body) {
       userKeyblade: deps.keyblade?.() || {}, userRanking: { lux: deps.weeklyLux?.() || 0, rank: 1 },
       lastStageId: deps.lastStoryQuest?.() || 0, comment: player.comment || '', linkPlatformId: '',
       userColosseumRanking: 0, userPvpRanking: 0, raidHelpNumber: 0 }));
-  const withParty = (o) => (party ? { ret: ret(), userParty, party, ...o } : { ret: ret(), userParty, ...o });
+  function withParty(o) {
+    // Discovery snapshots can predate a clear or refer to another season.
+    if (o.partyUserList?.length && deps.colosseumRanks) {
+      const ranks = deps.colosseumRanks();
+      o.partyUserList = o.partyUserList.map(user => ({
+        ...user, userColosseumRanking: ranks.get(user.supportUserId) || 0,
+      }));
+    }
+    return party ? { ret: ret(), userParty, party, ...o } : { ret: ret(), userParty, ...o };
+  }
   if (kind === 'partyemptylist' && p === '/party/application/160310') {
     const result = membership.apply(deps, body, now), target = membership.state(deps)?.host;
       return send(res, 200, { ret: ret(), userParty: result.failedStatus ? userParty

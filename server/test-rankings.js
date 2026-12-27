@@ -88,7 +88,23 @@ if (isMainThread) {
     const parity = results.map(row => row.userData.user.userId).sort();
     assert.deepEqual(parity, [1, 2]);
     assert.ok(results.every(row => row.userMedals && row.userKeyblade && row.userColosseum.userStageTotalCount === 1));
-    assert.equal(t.colosseum().shownRankNow(), results.find(row => row.userData.user.userId === slot + 1).rank);
+    const rank = results.find(row => row.userData.user.userId === slot + 1).rank;
+    assert.equal(t.colosseum().shownRankNow(), rank);
+    function profile() {
+      let response;
+      t.respondUserProfile({ writeHead() {}, end(data) { response = JSON.parse(data.toString()); } });
+      assert.deepEqual(response.userPvpRanking, { rank: 0, class: 0, point: 0 });
+      return response.userColosseumRanking;
+    }
+    assert.deepEqual(profile(), { colosseumStageId: 800, colosseumStatus: 1, rank,
+      userColosseum: { userRank: 1, userStageCount: 1, userStageTotalCount: 1 } });
+    p.colosseum.kept = 900;
+    const unseen = profile();
+    assert.equal(unseen.rank, 0);
+    assert.equal(unseen.colosseumStageId, 900);
+    assert.equal(unseen.userColosseum.userStageTotalCount, 0);
+    p.colosseum.kept = 800;
+    assert.equal(profile().rank, rank);
     parentPort.postMessage(parity);
   }
   check();
