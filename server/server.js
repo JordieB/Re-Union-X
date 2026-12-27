@@ -2560,6 +2560,13 @@ function respondGachaPost(res, url) {
   return json(200, { ok: true });
 }
 
+function respondUnionParade(res) {
+  const week = clock.weekIndex(realNow()) - 1;
+  return send(res, 200, { ret: ret(), unionParade: {
+    rankingUnionResult: weeklyBoard.parade(week), rankingUnionTopRanker: [],
+  } });
+}
+
 // POST /union/change (azione 74, Other > Transfer Unions > OK > scelta della Union > OK), corpo
 // {unionId} 1-5. Stessa risposta della 71: solo userData.userDetail, i jewel il client li
 // rilegge. «It will cost 100 Jewels». Hosted weekly earnings remain with their original Union.
@@ -7040,12 +7047,7 @@ function handler(scheme) {
       if (kind === 'materialsell') return respondMaterialSell(res, entry.bodyDecoded);
       if (kind === 'moogleshopbuy') return respondMoogleshopBuy(res, entry.bodyDecoded);
       if (kind === 'medalmax') return respondMedalMax(res, entry.bodyDecoded);
-      if (kind === 'unionparade') {
-        const week = clock.weekIndex(realNow()) - 1;
-        return send(res, 200, { ret: ret(), unionParade: {
-          rankingUnionResult: weeklyBoard.parade(week), rankingUnionTopRanker: [],
-        } });
-      }
+      if (kind === 'unionparade') return respondUnionParade(res);
       if (kind === 'unionchange') return respondUnionChange(res, entry.bodyDecoded);
       if (kind === 'userupdate') return respondUserUpdate(res, entry.bodyDecoded);
       // GET /user/mission/list (azione 189): missions[] e beginnerLimitTime
@@ -7723,7 +7725,8 @@ function colosseumProjection() {
   if (!Object.keys(scores).length) return null;
   return { scores, row: hscElement(serverTime(), player.lux || 0, 0) };
 }
-// Republish the saved standings on worker restart.
+// Loading a save can initialize Coliseum routes before the channel exists.
+if (weeklyBoard) colosseumMemo = null;
 weeklyBoard?.publish();
 
 if (require.main === module) start();
@@ -7787,7 +7790,7 @@ module.exports._test = {
   applySteal, stealMultiplier, stageRandomEnemies, rareEnemyLuck, respondStageStart, respondStageClear, STAGE_POI, rewardRowById, ENEMY_DROP_TYPE,
   // server/test-limited.js
   missionsData, missionCount, respondMissionReceive, specialMissionCounter, kbSpecialGone, // server/test-mission-settle.js (I-365: respondParty)
-  respondUnionChange, respondParty: (res, kind, body) => respondPartyRanking(partyDeps(), res, kind, `/party/${kind.replace(/^party/, '')}`, body), limitedActive, LIMITED_ROTATION, pet, limitedGroupQuest, forceStoryQuest: (q) => { storyQuestForced = q; },
+  respondUnionParade, respondUnionChange, respondParty: (res, kind, body) => respondPartyRanking(partyDeps(), res, kind, `/party/${kind.replace(/^party/, '')}`, body), limitedActive, LIMITED_ROTATION, pet, limitedGroupQuest, forceStoryQuest: (q) => { storyQuestForced = q; },
   monthlySlot, limitedStoryMonth, forceLimitedStoryDay: (d) => { limitedStoryDayForced = d; },
   forceBeginnerStoryDay: (d) => { beginnerStoryDayForced = d; }, // server/test-beginner-switch.js (I-348 part 5)
   missionPeriod, limitedUnique, forcePvpWeekStart: (d) => { pvpWeekStartForced = d; pvpWeekMemo = { minute: null, start: null }; },
