@@ -62,6 +62,7 @@ const gameCatalogPages = require('./game-catalog-pages'); // Game Catalog hub pa
 const makeGameCatalog = require('./make-game-catalog'); // Game Catalog banner (evStage 5000)
 const legalPages = require('./legal-pages');
 const { routePartyRanking, respondPartyRanking } = require('./routes-party-ranking');
+const partyPair = require('./party-pair-view');
 const chatRoutes = require('./routes-chat'); // chat del party (I-210)
 const routesXtres = require('./routes-xtres'); // x3 [ex tres] top and Classic Kingdom (I-391)
 const medalSkill = require('./medal-skill');
@@ -1554,6 +1555,8 @@ function savePlayer() {
   fs.mkdirSync(path.dirname(SAVE_FILE), { recursive: true });
   fs.writeFileSync(SAVE_FILE + '.tmp', JSON.stringify(player, null, 1));
   fs.renameSync(SAVE_FILE + '.tmp', SAVE_FILE);
+  questSupport?.publish();
+  weeklyBoard?.publish();
 }
 
 // L'avatar del giocatore (updateAvatarData di /user/create): userAvatar (elementi di
@@ -1911,9 +1914,9 @@ function applySteal(stageId, drops, rng = Math.random, mult = stealMultiplier())
 }
 
 // /stage/start: the drops rolled for this play, kept for /stage/clear (player.enemyDrops), then the pet Steal
-function startEnemyDrops(req) {
+function startEnemyDrops(req, roomDrops) {
   const stageId = Number(req?.stageId ?? START_STAGE_ID);
-  const drops = stageEnemyDrops(stageId);
+  const drops = roomDrops ?? stageEnemyDrops(stageId);
   player.enemyDrops = { stageId, types: Object.fromEntries(drops.map((d) => [d.uniqueEnemyId, d.dropItemTypeIds])) };
   if (req?.isSteal) return applySteal(stageId, drops);
   player.steal = null;
@@ -2580,10 +2583,12 @@ function sharedMedalData(now) {
 }
 
 function selfPlayerElement(now, medal, partyId = 0) {
+  const ownPartyId = partyId || partyPair.localPartyId(player);
   return {
-    supportUserId: 1, level: luxRankFor(player.lux), unionId: player.unionId, userName: player.name,
+    supportUserId: partyPair.localUserId(), level: luxRankFor(player.lux), unionId: player.unionId, userName: player.name,
     ...playerTitleIds(), addKizunaPoint: 0,
-    keybladeId: favoriteKeyblade().keybladeId, partyId, isParty: partyId ? 1 : 0, isGuilt: isGuiltUnlocked(), isLinkThumbnail: 0, // isGuilt 0: il client nasconde l'icona del tier (I-218)
+    keybladeId: favoriteKeyblade().keybladeId, partyId: ownPartyId,
+    isParty: ownPartyId ? 1 : 0, isGuilt: isGuiltUnlocked(), isLinkThumbnail: 0, // isGuilt 0: il client nasconde l'icona del tier (I-218)
     userMedal: medal, userSkills: userSkillsData(now).filter((s) => s.userMedalId === medal.userMedalId),
     userAvatar: userAvatarData(),
     lastActionDatetime: now, earnLuxRank: 0,
@@ -2668,6 +2673,8 @@ function respondStageStart(res, req) {
   // userKeybladeId uint64, clearMissionIds int[] <= 3, stageSkip, eventId,
   // highScore uint64).
   const now = serverTime();
+  const selected = questSupport?.select(req?.supportUserId, req?.stageId ?? START_STAGE_ID,
+    () => selfPlayerElement(now, sharedMedalData(now)));
   // /stage/clear non riporta lo stage: vale quello avviato qui
   // (la variante della Q555 cosi' com'e': i suoi drop; riga e punteggio dalla 18300, stageRowOf)
   player.currentStageId = Number(req?.stageId ?? START_STAGE_ID);
@@ -2697,7 +2704,7 @@ function respondStageStart(res, req) {
     userData: { userPoint: userPointData(now) },
     startStageData: {
       stageId: req?.stageId ?? START_STAGE_ID,
-      supportUserId: req?.supportUserId ?? 0,
+      supportUserId: selected ? selected[0]?.supportUserId || 0 : req?.supportUserId ?? 0,
       userKeybladeId: req?.userKeybladeId ?? USER_KEYBLADE_ID,
       clearMissionIds: stageClearMissions(storyKeyOf(req?.stageId ?? START_STAGE_ID)),
       stageSkip: req?.stageSkip ?? 0,
@@ -2709,9 +2716,8 @@ function respondStageStart(res, req) {
     userTreasures: startTreasures(req),
     campaigns: servedCampaignIds(), // raid AP 0 campaign in the bonus hours (routes-raid.js), bench ids
     luxMagnifications: { campaign: 0, party: 0 },
-    // l'amico scelto (supportUserId 1 = il giocatore stesso, /stage/support/list) con la medaglia condivisa:
-    // con la lista vuota il client non ha la medaglia dell'amico da mettere nel deck della battaglia
-    supportUsers: req?.supportUserId ? [selfPlayerElement(now, sharedMedalData(now))] : [],
+    // Never replace an expired party loan with the borrower's own medal.
+    supportUsers: selected ?? (req?.supportUserId ? [selfPlayerElement(now, sharedMedalData(now))] : []),
     // deck senza gli slot vuoti per la battaglia (vedi sentKeybladeDeck); da verificare che il
     // client li rilegga dalla risposta 113 (I-075)
     userDecks: userDecksData(true),
@@ -2731,7 +2737,7 @@ const DEFAULT_COMMENT = process.env.KHUX_DEFAULT_COMMENT ?? 'Nice to meet you!';
 // userData.user: GET /user, /user/profile, POST /user/update
 function userObject(now) {
   return {
-    userId: 1, // uint64
+    userId: partyPair.localUserId(), // uint64
     nativeUserId: 1, // uint64
     platformId: 0,
     userName: player.name, // max 32 byte
@@ -2892,8 +2898,8 @@ function respondUserProfile(res) {
     userAvatar: userAvatarData(),
     userKeyblade: userKeybladeData(favoriteKeyblade()), // il preferito
     userRecord,
-    userRanking: { lux: 0, rank: 0 },
-    party: {
+    userRanking: weeklyBoard?.view('profile', clock.weekIndex(realNow())) ?? { lux: 0, rank: 0 },
+    party: partyPair.view()?.party || {
       partyId: 0, unionId: player.unionId || 0, rank: 0, name: '', playStyle: 0, agreeType: 0, message: '',
       memberCount: 0, leaderUserId: 0, adminUserIds: [], leaderAppointDate: now, newcomerDate: now, chatId: 0,
       chatEndpointUrl: '',
@@ -3051,7 +3057,7 @@ function userDetailData() {
     maxDeckCost: maxDeckCost(),
     playTimezones: player.playTimezones || [], // int[], al massimo 6 (Play Style del Profilo)
     playFrequently: player.playFrequently || 0,
-    partyId: 0, // uint64
+    partyId: partyPair.localPartyId(player), // uint64
     // maxMedal: medaglie possedibili. Con 0 (e 3 medaglie) «Begin» apre il popup di
     // limite superato (PopupNormal_MedalOver.json, assente dalle risorse): crash.
     // 300 e' un segnaposto, il valore iniziale vero non e' noto; sempre sopra le medaglie
@@ -3193,7 +3199,7 @@ function payLevelUpCoins(rankBefore) {
   }
 }
 
-function respondStageClear(res, req) {
+function respondStageClear(res, req, fromRoom = false) {
   // POST /stage/clear (azione 116). Risposta: userData.userPoint,
   // userData.userDetail, il risultato (stageRewardUserMedalIds[]
   // {rewardkind, userMedalId uint64, display}, poi per uno stage normale
@@ -3212,15 +3218,22 @@ function respondStageClear(res, req) {
   // (salto della missione, non provato al banco), currentStageId sarebbe ancora la missione prima, gia'
   // finita. Nessuno stage in corso + currentStageId gia' finito + prossima missione di storia onlyDrama -> quella.
   const pending = player.stageInProgress;
-  player.stageInProgress = false;
+  let next;
   if (req?.stageId === undefined && !pending && playedId in (player.stageScores || {})) {
     // la 978 Proud (1039158, onlyDrama) segue la Proud 977 allo stesso modo
-    const next = stageRowOf(playedId)?.stageKind === PROUD_KIND ? nextProudRow() : nextStoryRow();
-    if (next?.onlyDrama) {
-      console.log(`[stage] /stage/clear senza /stage/start: ${next.stageId} (missione ${next.id}, solo filmato) al posto di ${playedId}`);
-      playedId = next.stageId;
-      player.currentStageId = playedId;
-    }
+    next = stageRowOf(playedId)?.stageKind === PROUD_KIND ? nextProudRow() : nextStoryRow();
+  }
+  if (!fromRoom && require('./hosted-record').hosted) {
+    // Only a matching start can pay Lux. A story-only skip has no battle.
+    const started = pending && playedId === player.currentStageId;
+    const storySkip = next?.onlyDrama && !Number(req?.getPoint?.lux);
+    if (!started && !storySkip) return send(res, 200, { ret: ret(), ...stageClearInventory(now, { snap }) });
+  }
+  player.stageInProgress = false;
+  if (next?.onlyDrama) {
+    console.log(`[stage] /stage/clear senza /stage/start: ${next.stageId} (missione ${next.id}, solo filmato) al posto di ${playedId}`);
+    playedId = next.stageId;
+    player.currentStageId = playedId;
   }
   const stage = stageRowOf(playedId);
   const stageId = stage ? stage.stageId : playedId;
@@ -4072,8 +4085,12 @@ function limitedGone(row, realMs) {
 // delle missioni settimanali (missionType 3), player.weeklyLux = {period, lux}. weeklyLux(n) aggiunge, weeklyLux() legge.
 function weeklyLux(n = 0) {
   const period = clock.weekIndex(realNow());
-  if (!player.weeklyLux || player.weeklyLux.period !== period) player.weeklyLux = { period, lux: 0 };
+  if (!player.weeklyLux || player.weeklyLux.period !== period) {
+    if (weeklyBoard && player.weeklyLux?.period === period - 1) player.previousWeeklyLux = player.weeklyLux;
+    player.weeklyLux = { period, lux: 0 };
+  }
   player.weeklyLux.lux += n;
+  if (weeklyBoard && n > 0) require('./party-lux').credit(player, period, n);
   return player.weeklyLux.lux;
 }
 
@@ -4137,7 +4154,7 @@ function partyDeps() {
   return { send, ret, serverTime, serverTimeAt, clock, realNow, outTime, player, chatUrl: chatRoutes.CHAT_URL({ publicUrl: PUBLIC_URL }), userObject, userDetailData, userAvatarData, savePlayer, addPresent,
     selfElement: (now, partyId) => selfPlayerElement(now, sharedMedalData(now), partyId),
     keyblade: () => userKeybladeData(favoriteKeyblade()), lastStoryQuest: () => stageNumber(lastStoryStageId()), weeklyLux: () => weeklyLux(),
-    onPartyChange: weeklyPartyReset };
+    weeklyBoard, onPartyChange: weeklyPartyReset };
 }
 
 // I-365, Weekly missions (missionType 3) are PARTY missions as in the original WW (progress = party total; players
@@ -6615,9 +6632,11 @@ function pvpOpponentCtx(pvpRow, playerPower) {
   };
 }
 
+var arenaSeats = require('./hosted-pvp')(player);
 var pvpMemo = null;
 function pvp() {
   return pvpMemo ??= routesPvp({
+    ...arenaSeats,
     player, savePlayer, masterRows, realNow, sessionRealMs, clock, serverTime, ret,
     storyDate: () => String(storyCtx().shopFrom).slice(0, 10),
     ownedSeries: () => new Set(ownedKeyblades().map((k) => keybladeSeries(k.keybladeId)).filter((c) => c !== undefined)),
@@ -7642,6 +7661,26 @@ if (player.created) {
   grantMissingKeyblades();
   if (JSON.stringify(player.keyblades) !== before) savePlayer();
 }
+
+// Initial migrations can save before the support exchange is ready.
+var questSupport = require('./quest-support')(() => {
+  const id = player.supportUserMedalId;
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const owned = userMedalList().find(m => m.userMedalId === id);
+  const row = owned && medalSkillTables().medals.get(owned.medalId);
+  if (row?.type !== 1 || row.validPack || !row.validBurst) return null;
+  const now = serverTime();
+  return selfPlayerElement(now, userMedalElement(owned, now), 1);
+});
+questSupport?.publish();
+var weeklyBoard = require('./weekly-lux')(() => {
+  if (!player.created) return null;
+  const userData = { user: userObject(serverTime()), userDetail: userDetailData() };
+  return { row: { userData, userAvatar: userAvatarData() },
+    ...require('./party-lux').project(partyDeps()),
+    current: player.weeklyLux, previous: player.previousWeeklyLux };
+});
+weeklyBoard?.publish();
 
 if (require.main === module) start();
 module.exports = { SESSION, parseBody, start, route, multi };
