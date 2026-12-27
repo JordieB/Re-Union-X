@@ -15,14 +15,14 @@ const unit = [
   'hosted-bridge', 'hosted-calendar', 'hosted-cli', 'hosted-dispatch', 'hosted-frames',
   'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support',
   'cross-coins', 'weekly', 'combined', 'waiting', 'gameplay-boundary', 'stock-coop-composition',
-  'interrupted-clear',
+  'interrupted-clear', 'colosseum-routes',
 ];
 const local = [
   'hosted-loopback', 'hosted-ingress', 'hosted-client', 'hosted-link', 'hosted-player',
   'hosted-start', 'hosted-ready', 'hosted-joins', 'hosted-recovery', 'embedded-services',
 ];
 const tables = [
-  'multi-clock', 'pvp-ctx', 'pvp-missions', 'skip', 'stage-retries', 'paired-clear',
+  'multi-clock', 'pvp-ctx', 'pvp-missions', 'skip', 'stage-retries', 'rankings', 'paired-clear',
   'paired-drops', 'quest-loans', 'character-progress', 'paired-settlement', 'party-processes', 'party-details',
 ];
 
