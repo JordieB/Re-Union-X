@@ -5942,6 +5942,7 @@ function colosseum() {
     shopFromAtWeek: (week) => gachaData.shopWindow(gachaCatalog(), stageNumber(lastStoryStageId()), week, (player.gacha || {}).rot).from,
     apNow: () => apState().ap, changeAp, campaignIds: () => servedCampaignIds(), campaignAp: (ap) => campaigns().colosseumAp(ap),
     battlePoints: (getPoint, burst) => raidBattlePoints(getPoint, burst),
+    standings: weeklyBoard?.colosseum,
     onRoundsCleared: (n) => missionCount('colosseum', n), // 43 Beginner «Complete Coliseum round x 10» (I-401)
     beginBattle: (userKeybladeId) => { player.currentUserKeybladeId = Number(userKeybladeId) || USER_KEYBLADE_ID; },
     grantItem: grantRaidItem,
@@ -7710,8 +7711,19 @@ var weeklyBoard = require('./weekly-lux')(() => {
   const userData = { user: userObject(serverTime()), userDetail: userDetailData() };
   return { row: { userData, userAvatar: userAvatarData() },
     ...require('./party-lux').project(partyDeps()),
+    colosseum: colosseumProjection(),
     current: player.weeklyLux, previous: player.previousWeeklyLux };
 });
+
+function colosseumProjection() {
+  const scores = {};
+  for (const [course, { last, bestAt }] of Object.entries(player.colosseum?.seasons || {})) {
+    if (last > 0) scores[course] = { last, bestAt };
+  }
+  if (!Object.keys(scores).length) return null;
+  return { scores, row: hscElement(serverTime(), player.lux || 0, 0) };
+}
+// Republish the saved standings on worker restart.
 weeklyBoard?.publish();
 
 if (require.main === module) start();
