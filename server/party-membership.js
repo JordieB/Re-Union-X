@@ -53,3 +53,58 @@ function normalize(user) {
     agreeDate: user.agreeDate || date, partyApplicantId: user.partyApplicantId || 1,
     status: user.status || 0 };
 }
+function apply(deps, body, now) {
+  const s = state(deps);
+  if (!s || s.c.slot !== '1' || deps.player.party || s.joined || !s.host?.generation ||
+      Number(body?.partyId) !== s.host.party.partyId || s.host.party.unionId !== deps.player.unionId)
+    return { failedStatus: 1 };
+  if (s.ownRequest?.generation === s.host.generation)
+    return { failedStatus: 0, partyApplicant: s.ownRequest.user };
+  const user = { ...applicant(deps, now), partyApplicantId: randomInt(1, 0x7fffffff),
+    message: String(body?.message || '') };
+  write(s.p.request, { generation: s.host.generation, hostSlot: s.c.other, user });
+  if (s.host.party.agreeType === 1)
+    write(s.p.approval, { generation: s.host.generation, hostSlot: s.c.other });
+  return { failedStatus: 0, partyApplicant: user };
+}
+function pending(deps) {
+  const s = state(deps);
+  return !!(s?.own?.generation && !s.competing && s.request?.generation === s.own.generation &&
+    s.request.hostSlot === s.c.slot && !approved(deps));
+}
+function approved(deps) {
+  const s = state(deps);
+  return !!(s?.own?.generation && !s.competing && s.approval?.generation === s.own.generation &&
+    s.approval.hostSlot === s.c.slot && s.request?.generation === s.own.generation);
+}
+function agree(deps, body) {
+  const s = state(deps);
+  if (!s?.own?.generation || !pending(deps) ||
+      Number(body?.partyApplicantId) !== s.request.user.partyApplicantId) return { failedStatus: 1 };
+  write(s.p.otherApproval, { generation: s.own.generation, hostSlot: s.c.slot });
+  return { failedStatus: 0, partyApplicant: s.request.user, firstReward: 0 };
+}
+function leave(deps) {
+  const s = state(deps);
+  if (!s?.joined) return false;
+  try { fs.unlinkSync(s.p.approval); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { fs.unlinkSync(s.p.request); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return true;
+}
+function cancelOutgoing(deps) {
+  const s = state(deps);
+  if (!s || s.c.slot !== '1') return;
+  for (const p of [s.p.request, s.p.approval]) {
+    try { fs.unlinkSync(p); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+}
+function member(deps) {
+  const s = state(deps);
+  if (!s) return null;
+  if (s.joined) return { party: { ...s.host.party, memberCount: 2, leaderUserId: 1 }, leader: s.host.partyLeader,
+    other: s.host.partyLeader, isLeader: false };
+  if (deps.player.party && approved(deps)) return { party: { ...s.own.party, memberCount: 2 },
+    leader: s.own.partyLeader, other: s.request.user, isLeader: true };
+  return null;
+}
+module.exports = { apply, agree, leave, cancelOutgoing, member, pending, state };
