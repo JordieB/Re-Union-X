@@ -59,3 +59,48 @@ function installTables(target) {
   for (const dir of ['game_data', 'master_data']) fs.mkdirSync(path.join(target, dir));
   for (const file of files) copy(file, target);
 }
+
+const root = fs.mkdtempSync(path.join(tmpdir(), 'multiplayer-'));
+try {
+  const cwd = path.join(root, 'server');
+  fs.mkdirSync(cwd);
+  const scripts = [...unit, ...local, ...tables].map(name => 'test-' + name + '.js');
+  scripts.push('test-party-retry.js', 'test-native-match.js', 'test-native-events.js', 'test-party-ticks.js');
+  fs.mkdirSync(path.join(cwd, 'test-fixtures'));
+  for (const name of fs.readdirSync(path.join(__dirname, 'test-fixtures'))) {
+    if (name.endsWith('.js')) copy('test-fixtures/' + name, cwd);
+  }
+  for (const file of fs.readdirSync(__dirname)) {
+    if (file.startsWith('test-') && !scripts.includes(file)) continue;
+    if (file.endsWith('.js')) copy(file, cwd);
+  }
+  for (const file of [
+    'campaign_gifts.json', 'event_config.json', 'event_ids.json', 'jp_voice_motions.json',
+    'limited_missions.tsv', 'limited_rotation.json', 'medal_bgm.json', 'medal_gallery_groups.json',
+    'medal_renumber.json', 'moogleshop_source.json', 'multi_boards_config.json', 'pet_draws.json',
+    'pet_parts.tsv', 'pet_points.json', 'proud_releases.json', 'raid_config.json', 'raid_ids.json',
+    'raid_jp_banners.json', 'raid_stats.json', 'random_squads.json', 'shop_notice_map.tsv',
+    'special_km_materials.json', 'special_periods.json', 'time_trials.json', 'trait_medals.json',
+    'vip_coin_deals.json',
+  ]) copy(file, cwd);
+  fs.mkdirSync(path.join(root, 'recon/out'), { recursive: true });
+  for (const name of ['master_types', 'api_responses', 'api_responses_auto']) {
+    copy('../recon/out/' + name + '_ww431.json', cwd);
+  }
+  const installed = ['master_data', 'game_data'].some(dir => fs.existsSync(path.join(__dirname, dir)));
+  if (installed) installTables(cwd);
+  console.log('Unit tests and isolated regressions');
+  run(unit, cwd);
+  console.log('Two-player loopback integration');
+  run(local, cwd);
+  if (installed) {
+    console.log('Game table integration');
+    run(tables, cwd);
+  } else {
+    console.log('Skipped without master_data:', tables.join(', '));
+    console.log('Partial upstream checks: multi-routes, multi-clear, multi-pages and multi-boards.');
+  }
+  console.log('PASS multiplayer');
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
