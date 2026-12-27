@@ -212,6 +212,52 @@ try {
   fs.writeFileSync(requestFile, JSON.stringify({ ...request, hostSlot: '1' }));
   assert.equal(waiting.publishHost(env, roomInfo), null);
   fs.writeFileSync(requestFile, JSON.stringify(request));
+  process.env.KHUX_PARTY_DIR = dir;
+  process.env.KHUX_PARTY_SLOT = '0';
+  const hostPeer = {};
+  const hostJoin = photon.RESPONDERS.game226(hostPeer, { 255: 'real-room',
+    248: { T9fo: 1, uT8e: '337:17104021' } }, { 248: prop, 249: prop });
+  assert.ok(waiting.currentHost(env, hostJoin.defer, 'real-room'));
+  process.env.KHUX_PARTY_SLOT = '1';
+  assert.equal(photon.RESPONDERS[225]({}, { 248: { T9fo: 1, uT8e: '340:17104021' } }).rc, 0);
+  const guestJoin = photon.RESPONDERS.game226({}, { 255: 'real-room' }, { 249: prop });
+  assert.equal(guestJoin.raw[252].readUInt16BE(1), 2);
+  assert.equal(guestJoin.raw[249].readUInt16BE(1), 2);
+  assert.ok(guestJoin.raw[248].includes(Buffer.from([0x62, 252, 0x62, 2])));
+  fs.unlinkSync(path.join(dir, 'party-room-guest-1.json'));
+  const hostHandler = peerHandler('0');
+  const room = { 255: 'real-room', 248: { T9fo: 1, uT8e: '337:17104021' },
+    249: { owner: 'real-host' } };
+  hostHandler.handler.onMessage(packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]), photon.wParams(room)]), 2), hostHandler.rinfo);
+  assert.equal(messages(hostHandler.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 0,
+    JSON.stringify(messages(hostHandler.sent)) + '\n' + hostHandler.logs.join('\n'));
+  const guestHandler = peerHandler('1');
+  guestHandler.handler.onMessage(packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]),
+    photon.wParams({ ...room, 248: { T9fo: 1, uT8e: '340:17104021' },
+      249: { owner: 'real-guest' } })]), 2), guestHandler.rinfo);
+  const guestMessages = messages(guestHandler.sent);
+  const guestReply = guestMessages.find((m) => m.kind === 'RESPONSE' && m.op === 226);
+  assert.equal(guestReply.params[254], 2);
+  assert.equal(guestReply.params[249][1].owner, 'real-host');
+  assert.equal(guestReply.params[249][2].owner, 'real-guest');
+  assert.deepEqual(guestReply.params[252], [1, 2]);
+  process.env.KHUX_PARTY_SLOT = '0';
+  hostHandler.handler.onMessage(packet(5, Buffer.alloc(0), 3), hostHandler.rinfo);
+  const delivered = messages(hostHandler.sent);
+  const response = delivered.filter((m) => m.kind === 'RESPONSE' && m.op === 226);
+  assert.equal(response.length, 1);
+  assert.equal(response[0].params[254], 1);
+  assert.deepEqual(response[0].params[252], [1, 2]);
+  assert.deepEqual(Object.keys(response[0].params[249]), ['1', '2']);
+  assert.equal(response[0].params[249][1].owner, 'real-host');
+  assert.equal(response[0].params[249][2].owner, 'real-guest');
+  assert.deepEqual(delivered.filter((m) => m.kind === 'EVENT' && m.code === 255).map((m) => m.params[254]), [1, 2]);
+  assert.ok(hostHandler.logs.some((line) => /deferred.*226.*actors 2.*events 2/.test(line)));
+  hostHandler.handler.onMessage(packet(5, Buffer.alloc(0), 4), hostHandler.rinfo);
+  assert.equal(messages(hostHandler.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 1);
+  assert.equal(hostHandler.logs.filter((line) => /deferred.*226.*actors 2.*events 2/.test(line)).length, 1);
+  delete process.env.KHUX_PARTY_DIR;
+  delete process.env.KHUX_PARTY_SLOT;
   fs.writeFileSync(path.join(dir, 'party-approval-1.json'), JSON.stringify({
     generation: 'stale', hostSlot: '0' }));
   assert.equal(waiting.matchGuest({ ...env, slot: '1' }, '340:17104021'), null);
