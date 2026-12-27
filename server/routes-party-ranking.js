@@ -208,6 +208,18 @@ function respondPartyRanking(deps, res, kind, p, body) {
   const t = term(deps, /monthly/.test(p));
   const base = { rankingStatus: 2, rankingTermStart: t.start, rankingTermEnd: t.end, lastRank: 0,
     updateTime: now, nextUpdateTime: t.end };
+  if (EMPTY_KEYS[p] && deps.weeklyBoard) {
+    const action = p.endsWith('/border') ? 'border' : p.endsWith('/own') ? 'own' : 'top';
+    const board = deps.weeklyBoard.party(action, week());
+    return send(res, 200, { ret: ret(), [EMPTY_KEYS[p]]: { ...base, ...board } });
+  }
+  if (LUX_KEYS[p] && deps.weeklyBoard && !p.includes('/monthly/')) {
+    const weekly = p.startsWith('/ranking/weekly/');
+    const action = p.endsWith('/border') ? 'border'
+      : p.endsWith('/own') ? (weekly ? 'weekly-own' : 'own') : (weekly ? 'weekly' : 'top');
+    const board = deps.weeklyBoard.view(action, week());
+    return send(res, 200, { ret: ret(), [LUX_KEYS[p]]: { ...base, ...board } });
+  }
   if (LUX_KEYS[p]) {
     // userData.user (il client cerca "user" dentro "userData") e userData.userDetail,
     // come in GET /user; con user e userDetail piatti: «200 ERROR:133» (banco 14-10)
