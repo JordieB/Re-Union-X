@@ -143,7 +143,13 @@ recon/dl/ ext/ web/     Proprietary material — NOT versioned
 
 ### Two-player multiplayer
 
-Hosted Coliseum PvP uses the other player's saved team for asynchronous matches. Each player keeps an independent save. The game endpoints have been tested with Node 18.20.4.
+Hosted Coliseum PvP uses the other player's saved team for asynchronous matches. Each player keeps an independent save.
+
+Hosted Union standings count Lux earned in each Union from Monday 08:00 UTC until the next weekly reset. A transfer resets the player's weekly score and leaves earned Lux with its original Union. The parade reports the completed week. Existing scores without Union history remain personal.
+
+Hosted Coliseum ranks players by the furthest round cleared in the selected Story or kept season. Earlier clears break ties, then player ID. Returning to the same season restores its standings. Personal prize thresholds and claims follow each save.
+
+The game endpoints have been tested with Node 18.20.4.
 
 Run `node server/test-multiplayer.js` from the repository root with Node 26. The suite runs the existing Union Cross and PvP scripts, isolated gameplay regressions and two-player HTTP and game traffic over IPv4 loopback. It uses disposable profiles and removes its temporary server tree on exit. No packages, installed certificates or real saves are required for the suite.
 
