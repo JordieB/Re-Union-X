@@ -341,7 +341,79 @@ function createHandler(logOut, transmit, address) {
   }
   const ackFor = (c, pktTime) => { const p = Buffer.alloc(8); p.writeUInt32BE(c.seq, 0); p.writeUInt32BE(pktTime, 4); return cmd(T.ACK, c.channel, 0, 0, p); };
 
+  const partyMessage = ev => Buffer.concat([Buffer.from([0xf3, 4, ev.code]), wParamsRaw(ev.raw)]);
+  const movement = new WeakSet();
+  function partyCommands(peer, fallback, ev, channel) {
+    const msg = partyMessage(ev);
+    if (ev.code !== 3) return relCmds(peer, fallback, msg);
+    if (msg.length > 1000 || !Number.isInteger(channel) || channel < 0 || channel > 255) {
+      const commands = relCmds(peer, fallback, msg);
+      for (const c of commands) movement.add(c);
+      return commands;
+    }
+    // Sequence against this recipient's reliable barrier, independently on each channel.
+    const counters = peer.unreliable ??= [], prefix = Buffer.alloc(4);
+    counters[channel] = ((counters[channel] || 0) + 1) >>> 0;
+    prefix.writeUInt32BE(counters[channel]);
+    const outgoing = cmd(T.UNRELIABLE, channel, 0, peer.outSeq[channel] || 0, Buffer.concat([prefix, msg]), 4);
+    movement.add(outgoing);
+    return [outgoing];
+  }
+  function openParty(peer, join, channel, challenge) {
+    const { actor, ticket } = peer.partyRound;
+    const base = peer.partyEpoch === undefined ? 'handler' : peer.partyEpoch === ticket.at ? 'ticket' : 'prior';
+    peer.clockLabel = `actor=${actor} room=${ticket.choice.roomId} base=${base}`;
+    const alive = () => !peer.closed && peers.get(peer.address + ':' + peer.port) === peer &&
+      Date.now() - (peer.seen || peer.hello) <= PEER_TTL;
+    const deliver = (ev, ch) => send(peer, partyCommands(peer, channel, ev, ch), challenge);
+    partyEvents.open(peer.partyRound, join, { hashEntriesRaw, rawInt, alive, deliver, log });
+    reportTime(peer);
+  }
+  function trackPartyAck(peer, channel, responseCmds) {
+    const fragments = responseCmds.filter((c) => c[0] === T.FRAGMENT);
+    if (fragments.length) peer.partyAck = { channel, total: fragments.length,
+      remaining: new Set(fragments.map((c) => c.readUInt32BE(8))) };
+  }
+
+  function drainPendingParty(peer) {
+    const p = peer?.pendingParty;
+    if (!p) return [];
+    const stop = () => { clearInterval(peer.pendingPartyTimer); peer.pendingPartyTimer = null; peer.pendingParty = null; };
+    if (peer.closed || peers.get(`${peer.address}:${peer.port}`) !== peer) { stop(); return []; }
+    const env = peer.partyRound?.c || {};
+    const guest = partyWaiting.readGuest(env, p.session);
+    if (!partyMatch.pending(peer.partyRound, guest, p.at)) {
+      stop();
+      peer.room = peer.partyOwner = null;
+      const failure = partyMatch.closed();
+      return relCmds(peer, p.channel, opResponse(226, failure.rc, failure.dbg, {}));
+    }
+    if (!peer.partyRound && !partyWaiting.currentHost(env, p.session, peer.room?.name)) { stop(); return []; }
+    if (!guest && Date.now() - p.at <= 10000) return [];
+    if (guest) {
+      const hostProps = hashEntriesRaw(p.r.raw[249])[0].val;
+      p.r.raw[252] = rawIntArray([1, 2]);
+      p.r.raw[248] = roomCount(p.r.raw[248], 2);
+      p.r.raw[249] = rawHash([{ key: rawInt(1), val: hostProps },
+        { key: rawInt(2), val: guest.playerProps }]);
+      p.r.events.push({ code: 255, raw: { 254: rawInt(2),
+        252: rawIntArray([1, 2]), 249: guest.playerProps } });
+      p.r.events[0].raw[252] = rawIntArray([1, 2]);
+      peer.room.actors = [1, 2];
+      p.open?.();
+    } else partyWaiting.clear({}, p.session);
+    const r = p.r, msg = Buffer.concat([Buffer.from([0xf3, 3, 226, 0, 0, 0x2a]), wParamsRaw(r.raw)]);
+    const responseCmds = relCmds(peer, p.channel, msg), outgoing = [...responseCmds];
+    if (guest) trackPartyAck(peer, p.channel, responseCmds);
+    for (const ev of r.events) outgoing.push(...relCmds(peer, p.channel,
+      Buffer.concat([Buffer.from([0xf3, 4, ev.code]), wParamsRaw(ev.raw)])));
+    log(`[photon] deferred op 226: rc ${r.rc || 0}, actors ${peer.room.actors.length}, events ${r.events.length}`);
+    stop();
+    return outgoing;
+  }
+
   function handle(msg, rinfo) {
+    const arrival = Date.now();
     if (msg.length < 12) { log(`[photon] datagram of ${msg.length} bytes from ${rinfo.address}:${rinfo.port} ignored (too short)`); return; }
     const key = `${rinfo.address}:${rinfo.port}`;
     if (process.env.KHUX_PHOTON_TX) log(`[photon] RX ${key} (${now()} ms) ${msg.length} byte: ${msg.toString('hex').slice(0, 260)}`);
@@ -361,6 +433,8 @@ function createHandler(logOut, transmit, address) {
       if (c.type === T.CONNECT) {
         if (!peer || peer.connectSeq !== c.seq || !peer.verified) {
           if (!peer) { prunePeers(); peer = { id: nextPeer++, address: rinfo.address, port: rinfo.port, outSeq: {}, inSeq: {}, hello: Date.now(), seen: Date.now() }; }
+          // Latch the shared launch time once. A retry must never rebase an existing peer.
+          if (peer.connectSeq === undefined) peer.partyEpoch = partyMatch.clockEpoch(peer);
           peers.set(key, peer);
           peer.connectSeq = c.seq; peer.verified = true;
           log(`\x1b[35m[photon]\x1b[0m ${key} CONNECT: peer ${peer.id} (client peerId ${peerId.toString(16)}), payload ${c.payload.toString('hex')}`);
@@ -372,9 +446,17 @@ function createHandler(logOut, transmit, address) {
       } else if (!peer) {
         continue;
       } else if (c.type === T.ACK) {
+        const tracking = peer.partyAck;
+        if (tracking && c.channel === tracking.channel && c.payload.length >= 4 &&
+            tracking.remaining.delete(c.payload.readUInt32BE(0))) {
+          log(`[photon] paired op 226 fragment ACK ${tracking.total - tracking.remaining.size}/${tracking.total}`);
+          if (!tracking.remaining.size) peer.partyAck = null;
+        }
         if (process.env.KHUX_PHOTON_TX) log(`[photon] peer ${peer.id} ACK ch${c.channel} seq ${c.payload.length >= 4 ? c.payload.readUInt32BE(0) : '?'} (at ${now()} ms)`);
       } else if (c.type === 12) {   // EG_SERVERTIME: reliable request of the client (channel 20), to be confirmed with an ACK
-        replies.push(ackFor(c, pktTime));
+        const ack = ackFor(c, pktTime);
+        if (peer.partyEpoch !== undefined || peer.partyRound) timeAcks.set(ack, arrival);
+        replies.push(ack);
       } else if (c.type === T.PING) {
         if (process.env.KHUX_PHOTON_TX) log(`[photon] peer ${peer.id} PING (at ${now()} ms)`);
         replies.push(ackFor(c, pktTime));
@@ -382,9 +464,17 @@ function createHandler(logOut, transmit, address) {
         log(`[photon] peer ${peer.id} DISCONNECT flags ${c.flags} reserved ${c.reserved} payload ${c.payload.toString('hex')} (at ${now()} ms)`);
         replies.push(ackFor(c, pktTime));   // the client's DISCONNECT is reliable: without an ACK it repeats it until the timeout (1040) and the game flow stops
         peer.closed = true;
+        if (peer.partyRound) partyLaunch.close(peer.partyRound);
+        else partyWaiting.clear({}, peer.partyOwner);
+        peer.partyOwner = null;
+        clearInterval(peer.pendingPartyTimer);
+        peer.pendingPartyTimer = null;
+        peer.pendingParty = null;
+        peer.partyAck = null;
       } else if (c.type === T.RELIABLE || c.type === T.UNRELIABLE || c.type === T.FRAGMENT) {
         if (c.flags & 1 || c.type === T.RELIABLE) replies.push(ackFor(c, pktTime));
         let body = c.payload;
+        if (c.type === T.UNRELIABLE && body.length >= 4) c.serial = body.readUInt32BE(0);
         if (c.type === T.UNRELIABLE) body = body.subarray(4);
         if (c.type === T.FRAGMENT) {   // payload: startSeq(4) fragmentCount(4) fragmentNumber(4) totalLength(4) offset(4) data
           const ss = body.readUInt32BE(0), cnt = body.readUInt32BE(4), num = body.readUInt32BE(8), total = body.readUInt32BE(12), off = body.readUInt32BE(16);
