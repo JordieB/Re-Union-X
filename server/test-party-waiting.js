@@ -171,3 +171,61 @@ function checkActorMarker(server, directory) {
   console.log('PASS actor marker: gameplay ID 2, solo actor 1, paired actor 2, one reply per peer',
     readProfile ? '(profile checked)' : '(slot mapping only)');
 }
+
+try {
+  fs.writeFileSync(path.join(dir, 'party-0.json'), JSON.stringify(host));
+  fs.writeFileSync(path.join(dir, 'party-approval-1.json'), JSON.stringify({
+    generation: host.generation, hostSlot: '0' }));
+  fs.writeFileSync(path.join(dir, 'party-request-1.json'), JSON.stringify({
+    generation: host.generation, hostSlot: '0' }));
+  assert.equal(waiting.publishHost({ ...env, slot: '2' }, { room: 'none', playerProps: prop }), null);
+  assert.equal(waiting.matchGuest({ ...env, slot: '0' }, '337:17104021'), null);
+  assert.equal(waiting.matchGuest({ ...env, slot: '1' }, 'event-a'), null);
+  const roomInfo = { room: 'real-room', event: '337:17104021', roomProps: prop, playerProps: prop };
+  const first = waiting.publishHost(env, roomInfo);
+  assert.equal(waiting.matchGuest({ ...env, slot: '1' }, 'event-b'), null);
+  const match = waiting.matchGuest({ ...env, slot: '1' }, '340:17104021');
+  assert.equal(match.room, 'real-room');
+  assert.deepEqual(match.roomProps, prop);
+  waiting.publishGuest({ ...env, slot: '1' }, match, prop);
+  assert.equal(waiting.publishGuest({ ...env, slot: '1' }, { ...match, generation: 'wrong' }, prop), false);
+  assert.equal(waiting.readGuest(env, 'wrong'), null);
+  assert.deepEqual(waiting.readGuest(env, first)?.playerProps, prop);
+  // A repeated room name does not transfer ownership, even with the same Party and event.
+  const second = waiting.publishHost(env, roomInfo);
+  assert.equal(waiting.readGuest(env, second), null, 'a new room inherited the prior guest');
+  assert.notEqual(first, second);
+  assert.equal(waiting.currentHost(env, first, roomInfo.room), false);
+  const guestEnv = { ...env, slot: '1' };
+  const next = waiting.matchGuest(guestEnv, roomInfo.event);
+  const replaced = waiting.publishGuest(guestEnv, next, Buffer.from('previous'));
+  assert.ok(waiting.publishGuest(guestEnv, next, Buffer.from('current')));
+  waiting.clear(guestEnv, replaced);
+  assert.equal(waiting.publishGuest(guestEnv, match, prop), false);
+  assert.equal(waiting.readGuest(env, first), null);
+  assert.equal(waiting.readGuest(env, second).playerProps.toString(), 'current');
+  const requestFile = path.join(dir, 'party-request-1.json');
+  const request = JSON.parse(fs.readFileSync(requestFile));
+  fs.writeFileSync(requestFile, JSON.stringify({ ...request, user: { partyApplicantId: 42 } }));
+  assert.equal(waiting.matchGuest(guestEnv, roomInfo.event), null);
+  assert.equal(waiting.readGuest(env, second), null);
+  fs.writeFileSync(requestFile, JSON.stringify({ ...request, hostSlot: '1' }));
+  assert.equal(waiting.publishHost(env, roomInfo), null);
+  fs.writeFileSync(requestFile, JSON.stringify(request));
+  fs.writeFileSync(path.join(dir, 'party-approval-1.json'), JSON.stringify({
+    generation: 'stale', hostSlot: '0' }));
+  assert.equal(waiting.matchGuest({ ...env, slot: '1' }, '340:17104021'), null);
+  assert.equal(waiting.readGuest(env, host.generation), null);
+  fs.writeFileSync(path.join(dir, 'party-approval-1.json'), JSON.stringify({
+    generation: host.generation, hostSlot: '0' }));
+  const roomFile = path.join(dir, 'party-room-0.json');
+  const old = JSON.parse(fs.readFileSync(roomFile));
+  fs.writeFileSync(roomFile, JSON.stringify({ ...old, at: Date.now() - 16000 }));
+  assert.equal(waiting.matchGuest({ ...env, slot: '1' }, '340:17104021'), null);
+  waiting.clear(env, old.session);
+  assert.equal(fs.existsSync(roomFile), false);
+  checkActorMarker(require.resolve('./server'), fs.mkdtempSync(path.join(dir, 'marker-')));
+  delete process.env.KHUX_PARTY_DIR;
+  delete process.env.KHUX_PARTY_SLOT;
+  console.log('PASS party waiting');
+} finally { fs.rmSync(dir, { recursive: true, force: true }); }
