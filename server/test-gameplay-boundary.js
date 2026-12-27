@@ -64,4 +64,50 @@ if (process.argv[2]==='initial') {
   assert.equal(player(1).missions.union,1);
   assert.equal(player(2).missions.union,1);
   assert.equal(g.inspect().coop.active.size,0);
+  call(2,'/pvp/keyblade',{userDecks:[{userDeckId:pvpDeckId(5),medals:[11]}]});
+  call(2,'/pvp/entry',{userId:9999}); // payload identity cannot override request scope
+  call(1,'/pvp/entry',{});
+  assert.deepEqual(ladder(),[[2,1,0],[1,2,0]]);
+  const start=call(1,'/pvp/start',{vsUserId:offer().supportUser.supportUserId}).body;
+  assert.equal(start.pvp.userMedals[0].medalId,802);
+  assert.equal(start.battleReceipt,'1:1');
+  fail=(item)=>item.type==='present' && item.fields[1]===902; // first of two prizes has been staged
+  assert.throws(()=>call(1,'/pvp/clear',{battleReceipt:'1:1',resultType:1}),/synthetic award failure/);
+  assert.deepEqual(ladder(),[[2,1,0],[1,2,0]]);
+  assert.equal(player(1).items.length,1);
+  assert.equal(player(1).pending,'1:1');
+  assert.equal(player(1).missions.pvp,undefined);
+  fail=null;
+  assert.equal(call(1,'/pvp/clear',{battleReceipt:'1:1',resultType:1}).body.userPvpRanking.rank,1);
+  assert.deepEqual(ladder(),[[1,1,100],[2,2,0]]);
+  assert.equal(player(1).items.length,1);
+  assert.equal(player(1).presents.length,2);
+  console.log('PASS initial: co-op and PvP shared interactions, no partial awards or rankings after synthetic failure');
+} else {
+  assert.deepEqual(ladder(),[[1,1,100],[2,2,0]]);
+  assert.equal(player(1).multiPoint,5);
+  assert.equal(player(2).multiPoint,5);
+  assert.equal(player(1).items.length,1);
+  assert.equal(player(1).presents.length,2);
+  assert.equal(player(1).missions.pvp,1);
+  assert.equal(call(2,'/multi/create',{multiId:5}).body.multiRoomId,2);
+  assert.equal(call(1,'/multi/join',room(2)).status,200);
+  assert.equal(call(1,'/multi/clear',room()).body.balance,5); // replay old room during new room
+  assert.equal(call(2,'/multi/start',room(2)).status,200);
+  assert.equal(call(1,'/multi/clear',room(2)).body.balance,10);
+  assert.equal(call(2,'/multi/clear',room(2)).body.balance,10);
+  assert.equal(player(1).missions.union,2);
+  assert.equal(g.inspect().coop.active.size,0);
+  const next=call(1,'/pvp/start',{vsUserId:offer().supportUser.supportUserId}).body;
+  assert.equal(next.pvp.userMedals[0].medalId,802); // retained defender across process restart
+  assert.equal(next.battleReceipt,'1:2');
+  assert.equal(call(1,'/pvp/clear',{battleReceipt:'1:1',resultType:2}).body.userPvpRanking.point,100);
+  assert.equal(player(1).pending,'1:2');
+  assert.equal(call(2,'/pvp/clear',{battleReceipt:'1:2',resultType:1}).status,409);
+  assert.equal(call(1,'/pvp/clear',{battleReceipt:'1:2',resultType:2}).body.userPvpRanking.point,110);
+  assert.equal(player(1).missions.pvp,2);
+  assert.equal(player(1).presents.length,2);
+  assert.deepEqual(ladder(),[[1,1,110],[2,2,0]]);
+  console.log('PASS restart: durable rank, deck, balances, receipts; second co-op run; old PvP replay isolated from new battle');
 }
+g.close();
