@@ -91,3 +91,83 @@ function match(a, b, peer) {
   assert.equal(a.saved().prizes, 1);
   assert.equal(a.saved().pvp.days[day], 1);
 }
+const { port1, port2 } = new MessageChannel();
+try {
+  const a = seat(1, port1), b = seat(2, port2);
+  for (const seat of [a, b]) {
+    seat.call('/pvp/keyblade', { userDecks: [{ userDeckId: rules.pvpDeckId(5), medals: [12, 0, 11], petBaseSlotMedal: 13 }] });
+    seat.call('/pvp/entry', {});
+  }
+  match(a, b, 2);
+  match(b, a, 1);
+  console.log('PASS hosted reverse PvP through the server factory');
+} finally { port1.close(); port2.close(); }
+
+// Both slots restore without resubmitting teams. Repeated requests keep the settled receipt.
+function reopen(one, two, check) {
+  const { port1, port2 } = new MessageChannel();
+  try {
+    check(seat(1, port1, one), seat(2, port2, two));
+  } finally { port1.close(); port2.close(); }
+}
+const post = (who, medals) => who.call('/pvp/keyblade', {
+  userDecks: [{ userDeckId: rules.pvpDeckId(5), medals }],
+});
+const team = a => a.call('/pvp/vs_list').vsUsers.find(c => c.supportUser.userName === 'Seat2');
+let left, right;
+reopen({}, {}, (a, b) => {
+  post(a, [12]);
+  assert.equal(team(a), undefined, 'unregistered opponent stays generated');
+  post(b, [12]);
+  const old = team(a);
+  assert.ok(old, 'confirmed deck should be visible before another entry');
+  post(b, [11, 12]);
+  const attack = a.call('/pvp/start', { vsUserId: old.supportUser.supportUserId }).pvp;
+  assert.equal(attack.userMedals[0].medalId, 212);
+  assert.equal(a.call('/pvp/clear', { resultType: 2 }).userPvpRanking.point, 10);
+  assert.equal(a.saved().prizes, undefined);
+  assert.equal(a.saved().pvp.arena['2:7'].results[0].defenderId, 2);
+  left = a.saved();
+  right = b.saved();
+});
+reopen(left, right, (a, b) => {
+  assert.equal(a.call('/pvp').pvp.pvpPoint, 10);
+  assert.equal(a.call('/pvp').pvp.numParticipant, 2);
+  assert.equal(b.call('/pvp').pvp.pvpPoint, 0);
+  assert.equal(a.call('/pvp/clear', { resultType: 1 }).userPvpRanking.point, 10);
+  assert.equal(a.player.count, 1);
+  const card = team(a);
+  const id = card.supportUser.supportUserId;
+  const attack = a.call('/pvp/start', { vsUserId: id }).pvp;
+  assert.equal(attack.userMedals[0].medalId, 211);
+  a.call('/pvp/clear', { resultType: 1 });
+  assert.equal(a.saved().pvp.days[day], 2);
+  assert.equal(a.saved().pvp.points[2], 110);
+  assert.equal(a.saved().prizes, 1);
+  day += 7;
+  assert.equal(a.call('/pvp/start', { vsUserId: id }).pvp, undefined);
+  assert.equal(team(a), undefined);
+});
+
+// Unit level: identities come from the hosted context. No ladder exists in standalone mode.
+const bind = require('./hosted-pvp');
+assert.deepEqual(bind({}), {});
+const pair = new MessageChannel();
+try {
+  const host = { pvp: {} }, guest = { pvp: {} };
+  const a = bind(host, { id: 1, arena: pair.port1 }).sharedPvp;
+  const b = bind(guest, { id: 2, arena: pair.port2 }).sharedPvp;
+  a.enter('1:7', 1, { name: 'First' });
+  a.publish();
+  b.enter('1:7', 2, { name: 'Second' });
+  b.publish();
+  assert.equal(b.rank('1:7', 2), 2);
+  b.record('1:7', 2, 1, 1, 1, 100);
+  b.record('1:7', 2, 1, 1, 1, 200);
+  b.publish();
+  assert.equal(a.rank('1:7', 2), 1);
+  assert.equal(a.results('1:7').length, 1);
+  assert.equal(a.rows('1:7')[0].point, 100);
+  a.enter('9:8', 1, { name: 'Later' });
+  assert.equal(a.rank('1:7', 1), undefined);
+} finally { pair.port1.close(); pair.port2.close(); }
