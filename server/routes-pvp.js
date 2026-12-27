@@ -364,6 +364,18 @@ function routesPvp(deps) {
     const answer = (rows, status = 2) => ({ rankingDatas: rows, rankingStatus: status, rankingTermStart: term.start, rankingTermEnd: term.end });
     if (!w) return answer([]);
     const s = state(), wi = clock.weekIndex(sessionMs());
+    const sharedRows = shared?.rows(sharedKey(wi, w.pvp.pvpId)) || [];
+    const enrolled = sharedRows.some(({id}) => id === deps.pvpPlayerId);
+    const viewer = enrolled ? snapshot() : null;
+    const rows = (enrolled ? sharedRows : []).map(entry => {
+      const { user, userDetail } = renderDefence(viewer, entry);
+      return rankingRow({ userData: { userDetail }, emblemIds: entry.emblemIds }, entry.m, user, entry.rank, entry.point);
+    });
+    if (enrolled && p === '/ranking/pvp') return answer(rows.slice(0, 10));
+    if (enrolled && p === '/ranking/pvp/own') {
+      const i = sharedRows.findIndex(({id}) => id === deps.pvpPlayerId);
+      return answer(rows.slice(Math.max(0, i - 1), i + 2));
+    }
     if (p === '/ranking/pvp') return answer(generatedRows('top', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).map((x) => x.row));
     if (p === '/ranking/pvp/border') {
       const ends = [...new Set(bracketsOf(w.pvp.pvpId).map((b) => b.endRank))].sort((a, b) => a - b);
@@ -393,6 +405,19 @@ function routesPvp(deps) {
     savePlayer();
     const row = masterRows('pvp').find((r) => r.pvpId === pvpId);
     if (!row) return none;
+    const key = sharedKey(prev, pvpId);
+    if (shared?.rank(key, deps.pvpPlayerId)) {
+      const top = shared.rows(key).slice(0, 10);
+      const played = new Set(shared.results(key).map(({attackerId}) => attackerId));
+      // A partial shared ladder cannot fill the stock 10 slots. Never synthesize missing
+      // rankers or promote lower ranks into vacancies; unplayed ranks remain unresolved.
+      if (top.length !== 10 || top.some(({id, rank, m}, i) =>
+        rank !== i + 1 || !played.has(id) || !m.userKeyblades[0])) return none;
+      return { pvpClass: 1, rankingPvpTopRanker: top.map(({row: x, m, rank, point}) => ({
+        userData: { user: x.userData.user }, userKeyblade: m.userKeyblades[0],
+        userAvatar: m.userAvatar, rank, point,
+      })) };
+    }
     const week = { pvp: row };
     const ranked = generatedRows(`parade${prev}`, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], week, prev)
       .map(({ m, row: x }) => ({ userData: { user: x.userData.user }, userKeyblade: m.userKeyblades[0], userAvatar: m.userAvatar,
@@ -420,9 +445,17 @@ function routesPvp(deps) {
 
   function clear(body) {
     const s = state();
-    const pvpId = s.battle?.pvpId;
+    const b = s.battle;
     const c = rules.clearBattle(s, body?.resultType);
+    const pvpId = b?.pvpId ?? s.lastClear?.pvpId;
     if (c.counted) {
+      if (shared) {
+        s.lastClear.pvpId = pvpId;
+        if (typeof b.defenderId !== 'undefined' && c.weekIndex === clock.weekIndex(sessionMs())) {
+          shared.record(sharedKey(c.weekIndex, pvpId), deps.pvpPlayerId, b.defenderId, b.n, c.status, c.points);
+        }
+        s.lastClear.sharedRank = myRank(c.weekIndex, pvpId, c.wins);
+      }
       // each reached row is marked paid only once all its presents went out; a row that fails is retried at the next counted
       // clear and never stops the rows after it (final review I2)
       for (const r of rules.scoreRowsDue(s, c.weekIndex, scoreRowsOf(pvpId))) {
@@ -431,15 +464,16 @@ function routesPvp(deps) {
             deps.addPresent(r.type[k], r.id[k] || 0, r.num[k], `PvP: ${r.score} points`, r.skillId?.[k] || undefined, r.skillLv?.[k] || undefined);
           }
           rules.markPaid(s, c.weekIndex, r.scoreRewardId);
-        } catch (e) { console.log(`[pvp] point prize row ${r.scoreRewardId}: ${e.message}`); }
+        } catch (e) { if (deps.strictSettlement) throw e; console.log(`[pvp] point prize row ${r.scoreRewardId}: ${e.message}`); }
       }
-      try { deps.missionCount('pvp', 1); } catch (e) { console.log(`[pvp] mission count: ${e.message}`); }
+      try { deps.missionCount('pvp', 1); } catch (e) { if (deps.strictSettlement) throw e; console.log(`[pvp] mission count: ${e.message}`); }
       console.log(`[pvp] clear resultType ${body?.resultType}: status ${c.status}, +${c.gained} (week ${c.weekIndex}: ${c.points} points, ${c.wins} wins)`);
       savePlayer();
+      shared?.publish?.();
     } else console.log(`[pvp] clear not counted (no battle started), status ${c.status}`);
     // assigning existing keys keeps their place: the client reads the /stage/clear keys in order
     const out = { ret: ret(), ...deps.clearBody() };
-    out.userPvpRanking = { rank: rankIn(pvpId, c.wins), class: 1, point: c.points };
+    out.userPvpRanking = { rank: (shared ? s.lastClear?.sharedRank : undefined) ?? myRank(c.weekIndex, pvpId, c.wins), class: 1, point: c.points };
     out.status = c.status;
     out.getLux = 0;
     return { status: 200, body: out };
@@ -462,7 +496,8 @@ function routesPvp(deps) {
       if (!w) return ok({ pvp: offAnswer(masterRows('pvp')) });
       const s = state(), wi = clock.weekIndex(weekMs);
       return ok({ pvp: { pvpId: w.pvp.pvpId, playNumber: rules.triesLeft(s, today(), vip()), pvpPoint: s.points[wi] || 0, pvpClass: 1,
-        pvpRank: rankIn(w.pvp.pvpId, s.wins[wi]), openRankingId: w.pvp.rankingId, numParticipant: NUM_PARTICIPANT } });
+        pvpRank: myRank(wi, w.pvp.pvpId, s.wins[wi]), openRankingId: w.pvp.rankingId,
+        numParticipant: shared?.rank(sharedKey(wi, w.pvp.pvpId), deps.pvpPlayerId) ? shared.count(sharedKey(wi, w.pvp.pvpId)) : NUM_PARTICIPANT } });
     }
     if (p === '/pvp/keyblade') {
       if (method === 'POST') {
@@ -476,10 +511,15 @@ function routesPvp(deps) {
           if (!res.ok) console.log(`[pvp] setups not saved: ${res.error}`);
         }
         savePlayer();
+        if (shared?.publish) enterShared();
       }
       return ok({ pvp: keybladeAnswer() });
     }
-    if (p === '/pvp/vs_list') return ok({ vsUsers: vsUsers() });
+    if (p === '/pvp/entry' && method === 'POST' && shared) { enterShared(); return ok(); }
+    if (p === '/pvp/vs_list') {
+      if (shared?.publish) enterShared();
+      return ok({ vsUsers: vsUsers() });
+    }
     if (p === '/pvp/start') return start(body, ok);
     if (p === '/pvp/clear') return clear(body);
     // a failure never breaks the scene: empty lists (logged)
