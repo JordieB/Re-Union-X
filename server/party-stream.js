@@ -71,6 +71,43 @@ module.exports = (a, alive, deliver, log) => {
   function checkIdle() {
     if (Date.now() - checked > heartbeat) validate();
   }
+  function poll() {
+    try {
+      for (let i = 0; i < 32; i++) {
+        const seq = received + 1, next = file(other, seq), row = held || files.read(next);
+        if (!row) return checkIdle();
+        const { code, target } = row;
+        if (!Number.isInteger(code) || code < 0 || (code >= 200 && code !== 253) ||
+            ![0, 1, 2].includes(target) || typeof row.data !== 'string') { close(a); return; }
+        // Leave this row at the head so a later property cannot overtake it.
+        const due = code === 3 && lastDelivery != null && inBurst(row.gap) ? lastDelivery + row.gap : undefined;
+        const ready = code === 3 && performance.now();
+        if (due != null && ready < due) {
+          if (!held) { heldAt = ready; checkedEarly = false; }
+          held = row;
+          // Allow one poll to start the full check just before the deadline.
+          const dueSoon = i === 0 && !checkedEarly && due - ready <= Math.min(checkMs, heartbeat);
+          if (dueSoon) checkedEarly = true;
+          else if (Date.now() - checked <= heartbeat) return;
+        }
+        const wait = held ? ready - heldAt : 0;
+        if (!validate()) return;
+        // An early finish grants nothing on the next poll. Always check again.
+        if (due != null && performance.now() < due) return;
+        held = undefined;
+        const data = Buffer.from(row.data, 'base64');
+        lastDelivery = code === 3 ? performance.now() : undefined;
+        deliver(other, code, data, target, row.order, row.channel);
+        received = seq;
+        trace('rx', other, code, seq, data);
+        if (timed(code, row.channel)) timing('rx', other, seq, row.channel,
+          `holdMs=${ms(wait)} lateMs=${ms(lastDelivery - due)}`, checkMs);
+        files.remove(next);
+      }
+    } catch { close(a); }
+  }
+  const timer = setInterval(poll, 25);
+  timer.unref();
   function stop() {
     clearInterval(timer);
     held = undefined;
