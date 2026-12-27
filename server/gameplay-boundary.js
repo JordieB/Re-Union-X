@@ -49,6 +49,49 @@ function openGameplay(file, { multiContext, pvpContext, beforeAward = () => {}, 
             },
           });
           out = api.respond(multiKind, {}, body);
+        } else {
+          const ctx = pvpContext(identity, p);
+          const now = (ctx.sessionRealMs || ctx.realNow)();
+          const week = ctx.clock.weekIndex(now);
+          if (!Number.isSafeInteger(week) || week < (s.pvpWeek ?? week)) throw new Error('Invalid or regressed PvP clock');
+          s.pvpWeek = week;
+          const api = makePvp({...ctx, realNow:() => now, sessionRealMs:() => now,
+            player: p, pvpPlayerId: identity, strictSettlement: true,
+            sharedPvp: createSharedLadder(s.ladder), savePlayer: persist,
+            addPresent: (...fields) => {
+              beforeAward(identity, {type:'present', fields});
+              const [type, id, count, text, skillId, skillLv] = fields;
+              addPlayerPresent(p, () => now, type, id, count, text, skillId, undefined, skillLv);
+            }, missionCount: addMission});
+          const resultBody = (status, body) => ({status, body});
+          const expired = p.pending && p.pendingWeek !== week ? p.pending : null;
+          if (expired) { p.pending = null; p.pendingWeek = null; if (p.pvp) p.pvp.battle = null; }
+          if (p.pvp) api.settleWeeks(now); // writes only to staged player and Present Box
+          if (path === '/ranking/reward/check' && method === 'POST' && body.type === 6) {
+            out = resultBody(200, api.rewardCheck());
+          } else if (path === '/pvp/clear') {
+            const session = body.battleReceipt;
+            if (method !== 'POST') out = resultBody(405, {error:'Method not allowed'});
+            else if (p.pvpReceipts.has(session)) out = p.pvpReceipts.get(session);
+            else if (expired && session === expired) {
+              // The expired clear is rejected, but commit expiration and normal weekly settlement.
+              out = resultBody(409, {error:'Expired PvP battle receipt'});
+            } else if (!session || session !== p.pending) out = resultBody(409, {error:'Unknown battle receipt'});
+            else {
+              out = api.respond(path, method, body);
+              p.pending = null; p.pendingWeek = null;
+              p.pvpReceipts.set(session, out);
+            }
+          } else if (path === '/pvp/start' && p.pending) {
+            out = resultBody(409, {error:'A PvP battle is already active'});
+          } else {
+            out = api.respond(path, method, body);
+            if (path === '/pvp/start' && out?.body?.pvp) {
+              p.pending = identity + ':' + ++p.sequence;
+              p.pendingWeek = week;
+              out = {status:out.status, body:{...out.body, battleReceipt:p.pending}};
+            }
+          }
         }
         if (!out || (out.status >= 400 && out.body?.error !== 'Expired PvP battle receipt')) { db.exec('ROLLBACK'); return out; }
         beforeCommit({identity, path, response: structuredClone(out)});
