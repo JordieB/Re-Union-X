@@ -78,3 +78,50 @@ function assertPreviousParade(id) {
     assert.equal(x.userKeyblade.userKeybladeId, 10 + owner);
   }
 }
+if (phase === 'initial') {
+  assert.equal(call(1,'/multi/create',{multiId:5}).multiRoomId,1);
+  assert.equal(call(2,'/multi/join',room(1)).multiRoomId,1);
+  assert.equal(call(1,'/multi/start',room(1)).userData.userPoint.multiPoint,100);
+  assert.equal(call(1,'/multi/clear',{...room(1),timeMissionIds:[7]}).balance,110);
+  assert.equal(call(2,'/multi/clear',room(1)).balance,203);
+  assertCoins(110,203);
+  for (let id = 1; id <= count; id++) {
+    call(id, '/pvp/keyblade', {userDecks: [{userDeckId: pvpDeckId(id + 10), medals: [11]}]});
+    call(id, '/pvp/entry', {});
+  }
+  for (let id = 1; id <= count; id++) {
+    const rival = call(id, '/pvp/vs_list').vsUsers.find(x => x.supportUser.userName === 'Medalist ' + (id === 1 ? 2 : 1));
+    assert.ok(rival);
+    const start = call(id, '/pvp/start', {vsUserId: rival.supportUser.supportUserId});
+    assert.ok(start.battleReceipt);
+    call(id, '/pvp/clear', {battleReceipt: start.battleReceipt, resultType: id === 2 ? 1 : 2});
+  }
+  assert.deepEqual(parade(1), empty);
+  assert.deepEqual(parade(2), empty);
+  const border = call(1,'/ranking/pvp/border').pvpRankingBorder.rankingDatas;
+  assert.deepEqual(border.map(x => x.userPvpRanking.rank), [1000,100000]);
+  assert.equal(g.inspect().ladder.get('2:7').outcomes.size, count);
+  assertCoins(110,203);
+} else if (phase === 'first-viewer') {
+  // Even if viewer 1 enrolls in the new week, its current ranking is not shown in the finished week's Parade.
+  call(1, '/pvp/entry', {});
+  assertCoins(110,203);
+  assert.equal(call(2,'/multi/create',{multiId:5}).multiRoomId,2);
+  assert.equal(call(1,'/multi/join',room(2)).multiRoomId,2);
+  assert.equal(call(2,'/multi/start',room(2)).userData.userPoint.multiPoint,203);
+  assert.equal(call(1,'/multi/clear',room(1)).balance,110);
+  assert.equal(call(2,'/multi/clear',{...room(2),timeMissionIds:[7]}).balance,213);
+  assert.equal(call(1,'/multi/clear',room(2)).balance,113);
+  assertPreviousParade(1);
+  assertCoins(113,213);
+  assert.deepEqual(parade(1), empty);
+} else {
+  assert.deepEqual(parade(1), empty);
+  assertPreviousParade(2);
+  assert.deepEqual(parade(2), empty);
+  assertCoins(113,213);
+  assert.equal(g.inspect().players.get(1).missions.union,2);
+  assert.equal(g.inspect().players.get(2).missions.union,2);
+}
+g.close();
+console.log('PASS ' + count + ' entrants, ' + phase);
