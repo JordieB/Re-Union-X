@@ -85,3 +85,89 @@ function peerHandler(slot) {
   sent.length = 0;
   return { handler, sent, logs, rinfo };
 }
+
+// Characterize room actors independently of the gameplay ID. Only the fixture knows this marker.
+function checkActorMarker(server, directory) {
+  const pair = require('./party-pair-view');
+  const readProfile = require('./test-fixtures/party-profile')(server, pair);
+  const marked = { marker: 'violet' };
+  const leader = { marker: 'amber' };
+  const roomProps = { T9fo: 1, uT8e: '337:17104021' };
+  function join(slot, props, properties = roomProps) {
+    const peer = peerHandler(slot);
+    const params = { 255: 'marker-room', 248: properties, 249: props };
+    peer.handler.onMessage(packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]), photon.wParams(params)]), 2), peer.rinfo);
+    return peer;
+  }
+  function replies(peer) {
+    return messages(peer.sent).filter(m => m.kind === 'RESPONSE' && m.op === 226);
+  }
+  function checkReply(peer, actor, rows) {
+    const responses = replies(peer);
+    assert.equal(responses.length, 1);
+    const [{ rc, params }] = responses;
+    assert.equal(rc, 0);
+    assert.equal(params[254], actor);
+    assert.deepEqual(params[252], Object.keys(rows).map(Number));
+    assert.deepEqual(params[248], { ...roomProps, 248: 1, 252: params[252].length, 253: true, 254: true });
+    assert.deepEqual(params[249], rows);
+  }
+  function checkGuest(partyId) {
+    assert.equal(pair.localUserId(), 2);
+    if (readProfile) {
+      const profile = readProfile();
+      assert.equal(profile.userData.user.userId, 2);
+      assert.equal(profile.party.partyId, partyId);
+    }
+  }
+
+  process.env.KHUX_PARTY_DIR = directory;
+  const solo = join('1', marked);
+  checkJoinWire(solo);
+  checkGuest(0);
+  checkReply(solo, 1, { 1: marked });
+  const generation = 'marker-generation';
+  fs.writeFileSync(path.join(directory, 'party-0.json'), JSON.stringify({
+    generation, party: { partyId: 1 }, partyLeader: { userName: 'Host', supportUserId: 1 } }));
+  fs.writeFileSync(path.join(directory, 'party-request-1.json'), JSON.stringify({
+    generation, hostSlot: '0', user: { userName: 'Guest', supportUserId: 2 } }));
+  fs.writeFileSync(path.join(directory, 'party-approval-1.json'), JSON.stringify({ generation, hostSlot: '0' }));
+  const panel = { T9fo: 1, ubct: true }, immediate = { T9fo: 0, ubct: false };
+  delete process.env.KHUX_PARTY_DIR;
+  assert.equal(replies(join('0', leader, panel))[0].rc, 0);
+  process.env.KHUX_PARTY_DIR = directory;
+  const slots = [['0', leader], ['1', marked]];
+  for (const [slot, props] of slots) {
+    const peer = join(slot, props, immediate);
+    assert.equal(replies(peer)[0].rc, 0);
+    assert.deepEqual(replies(peer)[0].params[252], [1]);
+    assert.equal(messages(peer.sent).filter(m => m.kind === 'EVENT' && m.code === 255).length, 1);
+  }
+  const stopped = slots.map(([slot, props]) => join(slot, props, panel));
+  assert.deepEqual(stopped.map(peer => replies(peer).map(m => m.rc)), [[32764], [32764]]);
+  for (const peer of stopped) {
+    assert.equal(messages(peer.sent).length, 1);
+    assert.match(replies(peer)[0].dbg, /Details.*Begin Now/);
+    const game = peer.handler.peers.values().next().value;
+    assert.ok(!game.room && !game.pendingParty && !game.partyOwner);
+  }
+  assert.equal(fs.readdirSync(directory).some(name => name.startsWith('party-room-')), false);
+  const host = join('0', leader);
+  assert.equal(replies(host).length, 0, 'the new host inherited a guest');
+  const guest = join('1', marked);
+  checkGuest(1);
+  process.env.KHUX_PARTY_SLOT = '0';
+  host.handler.onMessage(packet(5, Buffer.alloc(0), 3), host.rinfo);
+  const rows = { 1: leader, 2: marked };
+  checkJoinWire(host, guest);
+  checkReply(host, 1, rows);
+  checkReply(guest, 2, rows);
+  // One more handler tick must not redeliver a reply or update the old solo peer.
+  for (const [slot, peer] of [['0', host], ['1', guest], ['1', solo]]) {
+    process.env.KHUX_PARTY_SLOT = slot;
+    peer.handler.onMessage(packet(5, Buffer.alloc(0), 4), peer.rinfo);
+    assert.equal(replies(peer).length, 1);
+  }
+  console.log('PASS actor marker: gameplay ID 2, solo actor 1, paired actor 2, one reply per peer',
+    readProfile ? '(profile checked)' : '(slot mapping only)');
+}
