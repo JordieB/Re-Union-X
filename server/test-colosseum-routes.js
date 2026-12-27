@@ -108,7 +108,10 @@ const tests = {
       const original = [[1, 1, 3, 1], [2, 2, 1, 2]];
       assert.deepStrictEqual(b.top(), original);
       const prizes = a.presents.length;
-      assert.strictEqual(a.call('ranking', '/ranking/colosseum/border').colosseumRankingBorder.rankingDatas.length, 0);
+      const personal = () => a.call('ranking', '/ranking/colosseum/border').colosseumRankingBorder.rankingDatas;
+      assert.deepStrictEqual(personal().map(r => r.rank), [1, 1001]);
+      assert.ok(a.player.colosseum.seasons[800].ranked.paidIndex >= 0);
+      assert.ok(prizes > 0);
       const progress = JSON.stringify(a.player.colosseum.seasons[800]);
       a.week.shopFrom = '2016-05-05';
       a.now += WEEK;
@@ -118,6 +121,9 @@ const tests = {
       assert.deepStrictEqual(b.top(), original);
       assert.ok(a.c.keep(800).body.ok);
       assert.deepStrictEqual(a.top(), original);
+      const mine = a.call('ranking', '/ranking/colosseum/own').colosseumRankingOwn.rankingDatas;
+      assert.deepStrictEqual(mine.map(r => r.userData.user.userId), [1]);
+      assert.deepStrictEqual(personal().map(r => r.rank), [1, 1001]);
       assert.strictEqual(JSON.stringify(a.player.colosseum.seasons[800]), progress);
       assert.strictEqual(a.presents.length, prizes + 1);
       a.c.unkeep();

@@ -322,6 +322,10 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
 
   // GET /ranking/colosseum (139 top), /own (140), /border (180): the player's own entry (best progress, the time it was reached);
   // border = one row per threshold, top first (rank = the bracket's best rank, progress = the round needed)
+  function borders(s, r, now) {
+    if (!r) return [];
+    return [...r.thresholds].reverse().map(x => element(now, x.startRank, userColosseum(s, x.score), now));
+  }
   function ranking(res, p) {
     const key = KEYS[p] || KEYS['/ranking/colosseum'];
     const now = serverTime(), realMs = realNow(), s = liveSeason();
@@ -335,8 +339,9 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
       const { rows, rank } = standings(s.id, action);
       const result = { ...base, rankingDatas: [], lastRank: rank };
       if (action === 'own' && !rank) result.rankingStatus = 4;
-      // No multiplayer prize boundaries. Thresholds still settle personal prizes above.
-      if (action !== 'border') {
+      if (action === 'border') {
+        result.rankingDatas = borders(s, rankedOfSeason(s), now);
+      } else {
         const selected = action === 'own' ? rows.filter(r => r.rank === rank) : rows;
         result.rankingDatas = selected.map(({ row, rank, last, arrived }) => ({
           ...row, rank, userColosseum: userColosseum(s, last),
@@ -354,7 +359,7 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
       return send(res, 200, { ret: ret(), [key]: { ...base, rankingStatus: p.endsWith('/own') ? 4 : 2, rankingDatas: [] } });
     }
     const rows = p.endsWith('/border') && r
-      ? [...r.thresholds].reverse().map((x) => element(now, x.startRank, userColosseum(s, x.score), now))
+      ? borders(s, r, now)
       : [element(now, rank, userColosseum(s, st.last), arrival)];
     send(res, 200, { ret: ret(), [key]: { ...base, rankingDatas: rows, lastRank: rank } });
   }
