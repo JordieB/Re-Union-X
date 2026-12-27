@@ -79,5 +79,91 @@ pair(async ({ h, g, profiles, handlers, log, state }) => {
     const status = row => [Number(row.host), Number(row.guest), row.live].join(',');
     console.log('Room occupancy before and after cleanup', status(initial), status(last));
   }
+  let previous, firstLaunch;
+  for (let round = 0; round < 2; round++) {
+    await checkReady(paired);
+    const offset = log.length;
+    const peers = [];
+    try {
+      for (const i of seats) {
+        phase = 'create ' + round + ' ' + i;
+        const selected = await api[i].create();
+        const room = { multiId: 7, multiRoomId: selected.multiRoomId, multiStageId: selected.multiStageId };
+        if (!i) {
+          if (previous)
+            assert.notEqual(room.multiRoomId, previous.multiRoomId);
+          previous = room;
+        }
+        assert.deepEqual(room, previous);
+        assert.equal(selected.userTreasures[0].i, i);
+        const master = await peer(endpoints[i], handlers[0], 'master');
+        try {
+          master.issue(6, 225, { 248: game });
+          assert.equal((await master.take(m => m.op === 225)).rc, i ? 0 : 32760);
+        }
+        finally {
+          master.close();
+        }
+        const p = await peer(endpoints[i], handlers[0], 'game');
+        peers[i] = p;
+        p.issue(6, 226, { 255: 'spring', 249: { actor: i + 1 }, ...(i ? {} : { 248: { ...game, T9fo: 0 } }) });
+      }
+      for (const i of seats) {
+        phase = 'join ' + round + ' ' + i;
+        const join = await peers[i].take(m => m.op === 226);
+        assert.equal(join.params[254], i + 1);
+        assert.deepEqual(join.params[252], [1, 2]);
+      }
+      for (const i of [departed, other]) {
+        phase = 'start ' + round + ' ' + i;
+        const result = await api[i].call('/multi/start', { ...previous, userKeybladeId: 10 + i });
+        assert.equal(result.userData.userPoint.count, 90 + i);
+        assert.equal(saved(i).multiRoom.roomId, previous.multiRoomId);
+      }
+      phase = 'pairing ' + round;
+      const current = pairedLaunch(offset, previous);
+      if (firstLaunch) {
+        assert(current.launch !== firstLaunch.launch);
+        assert(current.session !== firstLaunch.session);
+      }
+      firstLaunch = current;
+      assert.deepEqual(presence(), { host: true, guest: true, live: 1 });
+      await checkReady(empty);
+      if (round || clean)
+        await api[departed].call('/multi/retire', previous);
+      peers[departed].close();
+      peers[departed] = null;
+      phase = 'survivor ' + round;
+      assert.equal((await details(other)).slot, other);
+      await api[other].call('/multi/retire', previous);
+      if (!round && !clean)
+        await observeRetirement();
+      for (const i of seats) {
+        assert.equal(saved(i).points, 90 + i);
+        assert.equal(saved(i).multiRoom.cleared, false);
+      }
+      await checkReady(empty);
+      if (round || clean) {
+        for (const row of ['party-room-0.json', 'party-room-guest-1.json']) {
+          assert.equal(fs.existsSync(path.join(state, 'party', row)), false);
+        }
+      }
+    }
+    finally {
+      for (const p of peers)
+        p?.close();
+    }
+    if (!round) {
+      api[departed] = web(endpoints[departed]);
+      for (const i of [other, departed]) {
+        const state = await details(i);
+        assert.equal(state.slot, i);
+        assert.equal(state.party, prep.party);
+        const renewed = await api[i].ready();
+        assert.deepEqual(renewed.ready, i === other ? seats.map(seat => seat === other) : paired);
+      }
+      assert.equal((await details(other)).both, true);
+    }
+  }
   console.log('PASS paired launches');
 }).catch(error => { console.error('FAIL', phase, error); process.exitCode = 1; }).finally(() => clearTimeout(timer));
