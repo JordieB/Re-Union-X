@@ -106,11 +106,12 @@ if (isMainThread) {
       assert.deepEqual(response.userPvpRanking, { rank: 0, class: 0, point: 0 });
       return response.userColosseumRanking;
     }
-    assert.deepEqual(profile(), { colosseumStageId: 800, colosseumStatus: 1, rank,
+    assert.deepEqual(profile(), { colosseumStageId: 800, colosseumStatus: 2, rank,
       userColosseum: { userRank: 1, userStageCount: 1, userStageTotalCount: 1 } });
     p.colosseum.kept = 900;
     const unseen = profile();
     assert.equal(unseen.rank, 0);
+    assert.equal(unseen.colosseumStatus, 1);
     assert.equal(unseen.colosseumStageId, 900);
     assert.equal(unseen.userColosseum.userStageTotalCount, 0);
     p.colosseum.kept = 800;

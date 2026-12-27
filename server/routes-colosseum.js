@@ -202,8 +202,11 @@ function routesColosseum({ player, savePlayer, masterRows, storyWeek, shopFromAt
     const s = standings && liveSeason();
     if (!s) return null;
     const st = stateOf(s);
-    return { colosseumStageId: s.id, colosseumStatus: seasonStatus(s, st),
-      rank: standings(s.id, 'profile').rank, userColosseum: userColosseum(s, st.last) };
+    const rank = standings(s.id, 'profile').rank;
+    // On two native clients, profile status 2 displayed the earned places and 1 showed dashes.
+    // This field is independent of the course availability status in the list.
+    return { colosseumStageId: s.id, colosseumStatus: rank > 0 ? 2 : 1,
+      rank, userColosseum: userColosseum(s, st.last) };
   }
   // GET /colosseum (124)
   function list(res) {

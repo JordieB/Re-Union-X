@@ -98,6 +98,9 @@ const tests = {
       a.week.storyQuest = 200;
       b.win(1);
       assert.deepStrictEqual(a.top(), [[2, 1, 1, 2]]);
+      assert.strictEqual(a.c.profile().colosseumStatus, 1, 'no place yet');
+      assert.strictEqual(b.c.profile().colosseumStatus, 2, 'ranked profile');
+      assert.strictEqual(b.call('list').colosseumInfo.status, 1, 'the course stays open');
       assert.strictEqual(a.call('ranking', '/ranking/colosseum/own').colosseumRankingOwn.rankingStatus, 4);
       a.now += 1000;
       a.win(1);
