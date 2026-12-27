@@ -28,6 +28,7 @@ const codec = require('./khux-codec');
 const { withPhone } = require('./phone-css');   // phone layout of the in-game pages (I-309)
 const { startDns } = require('./dns');
 const { makeMulti, routeMulti } = require('./multi');
+const { makeScopedMulti } = require('./union-cross-composition');
 const multiRewards = require('./multi-rewards'); // Union Cross clear rewards (I-056)
 const multiPages = require('./multi-pages'); // Union Cross Catalog (I-056)
 const { makeKeybladeEvo, routeKeybladeEvo } = require('./keyblade-evo');
@@ -3368,13 +3369,15 @@ function respondStageClear(res, req, fromRoom = false) {
 // POST /multi/clear (163, I-056): the client parses the answer as a /stage/clear (StageClear class). The stage is the room's (picked at
 // /multi/create), the body's drops, chests, Lux and objectives go through respondStageClear (its chestDrops guard keys on the
 // multiStageId, the stage the room rolled its treasures for). On top, the clear rewards of the multiStage (multi-rewards.js:
-// completion mission, damage MVP rank 1, «No Support Needed», the time missions of the room the client reports): Cross Coins into
+// completion mission, damage MVP by rank, «No Support Needed», the time missions of the room the client reports): Cross Coins into
 // player.multiPoint, other prizes with their skill. Paid once per room: a second clear of the same room (a resent request) answers
 // the same shape and pays nothing. Origin of the flow: the ReLux Team's multiclear route (stageId from player.multiRoom).
 function respondMultiClear(res, body = {}) {
   const room = player.multiRoom;
-  if (!room || room.cleared) {
-    console.log(`[multi] clear: ${room ? `room ${room.roomId} already paid` : 'no open room'}, nothing paid`);
+  const { damageRank, forRank } = require('./paired-rewards');
+  const rank = room && !room.cleared && damageRank(room, body, partyPair.localUserId());
+  if (!rank) {
+    console.log(`[multi] clear: ${room?.cleared ? `room ${room.roomId} already paid` : 'no open room'}, nothing paid`);
     const now = serverTime();
     return send(res, 200, { ret: ret(), ...stageClearInventory(now, { snap: inventorySnapshot(now) }) });
   }
@@ -3384,14 +3387,14 @@ function respondMultiClear(res, body = {}) {
   const allowed = new Set(room.timeMissionIds || []);
   const done = new Set(multiRewards.reportedTimeMissionIds(body).filter((id) => allowed.has(id)));
   const tmRows = masterRows('multiTimemission').filter((r) => done.has(r.timemissionId));
-  const r = multiRewards.clearRewards(st, tmRows, body);
+  const r = multiRewards.clearRewards(forRank(st, rank), tmRows, body);
   for (const it of r.items) grantItem(it.type, it.id, it.num, { skillId: it.skillId || 0, skillLv: it.skillLv || 0 });
   grantItem(multiRewards.CROSS_COIN, 0, r.coins);
   missionCount('union', 1); // 12 (Weekly, party) and 44 (Beginner «Complete Union Cross quest x 10»)
   body.paidTimeMissionIds = tmRows.map((x) => x.timemissionId);
   console.log(`[multi] clear room ${room.roomId}: stage ${room.multiStageId}${st ? '' : ' (no multiStage row)'}, Cross Coin +${r.coins} `
     + `(total ${player.multiPoint || 0}), items ${JSON.stringify(r.items)}, time missions ${JSON.stringify(body.paidTimeMissionIds)}`);
-  return respondStageClear(res, body);
+  return respondStageClear(res, body, true);
 }
 
 // The /stage/clear answer without ret, in the client's key order (all mandatory, «200 ERROR :116» without one). Shared with
@@ -7161,8 +7164,8 @@ function handler(scheme) {
         return send(res, 200, {
           ret: ret(),
           supportUser: {
-            supportUserId: 1, userName: player.name, level: luxRankFor(player.lux),
-            ...playerTitleIds(), partyId: 0,
+            supportUserId: partyPair.localUserId(), userName: player.name, level: luxRankFor(player.lux),
+            ...playerTitleIds(), partyId: partyPair.localPartyId(player),
             userKeybladeId: favoriteKeybladeId(), keybladeId: favoriteKeyblade().keybladeId,
             userMedalId: m.userMedalId, medalId: m.medalId, lastActionDatetime: serverTime(),
           },
@@ -7176,7 +7179,8 @@ function handler(scheme) {
       if (kind === 'supportlist') {
         const now = serverTime();
         const medal = sharedMedalData(now);
-        const supportUsers = medal ? [selfPlayerElement(now, medal)] : [];
+        const self = medal && selfPlayerElement(now, medal);
+        const supportUsers = questSupport?.list(self) ?? (self ? [self] : []);
         return send(res, 200, { ret: ret(), supportUsers });
       }
       // GET /user/avatar (21), /user/avatar/all (22), /user/avatar/parts (23)
@@ -7327,7 +7331,10 @@ function multiScheduleData() {
   return multiSchedule;
 }
 let multiInstance = null;
-function multi() {
+function multi(scope) {
+  // Ordinary server callers still take the original solo path. An authorized
+  // integration may pass player and room state already scoped to its transaction.
+  if (scope !== undefined) return makeScopedMulti(scope);
   return multiInstance ??= makeMulti({
     ret, send, serverTime, masterRows, userPointData, userKeybladesData, schemaResponse, player, savePlayer,
     publicHost: () => (/^https?:\/\/([^/:]+)/.exec(PUBLIC_URL) || [])[1] || '127.0.0.1',
@@ -7338,6 +7345,7 @@ function multi() {
     realNow, // the kept event replays its original week on the real clock (user 07-12)
     endTime: () => serverTimeAt(clock.weekEnd(realNow())), // end of the Story / Shop week
     stageTreasures: (multiStageId) => { multiPoiFor(multiStageId); return startTreasures({ stageId: multiStageId }); }, // also player.chestDrops for the clear
+    rollPartyEnemies: id => { multiPoiFor(id); return stageEnemyDrops(id); },
     stageEnemyDrops: multiEnemyDrops, // also player.enemyDrops for the clear
     absUrl: (u) => (String(u || '').startsWith('/') ? WEB_BASE + u : u), // the card path of the multi row (make-multi.js)
     boards: multiBoardsData, // talkStart: the chat phrases owned from the start (make-multi-boards.js)
@@ -7358,9 +7366,9 @@ function multiPoiFor(multiStageId) {
 }
 // the enemy drops of a Union Cross room (their Cross Coin bags, original rows 800003-800030), rolled at /multi/create and kept in
 // player.enemyDrops for the clear, as /stage/start; no pet Steal (a solo room)
-function multiEnemyDrops(multiStageId) {
+function multiEnemyDrops(multiStageId, roomDrops) {
   multiPoiFor(multiStageId);
-  const drops = startEnemyDrops({ stageId: multiStageId });
+  const drops = startEnemyDrops({ stageId: multiStageId }, roomDrops);
   player.steal = null;
   return drops;
 }
@@ -7433,6 +7441,7 @@ function multiPageCtx() {
 // BACK with from=catalog; unknown event: 404), /web/multi/board-img/v<N>/<sphereBoardId>.png (the Cross Board web cards) and
 // /web/multi/img/v<N>/<eventKey>.png (its banner; none: 0.png, then 404)
 function respondMultiWeb(res, url) {
+  if (url.startsWith('/web/multi/lobby/')) return require('./party-lobby-web').respond(res, multi, url, false);
   const p = url.split('?')[0];
   const notFound = () => { const b = Buffer.from('not found', 'utf8'); res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length }); return res.end(b); };
   if (/^\/web\/multi\/?$/i.test(p)) {
@@ -7447,8 +7456,10 @@ function respondMultiWeb(res, url) {
     const from = new URLSearchParams(url.split('?')[1] || '').get('from');
     const html = key === null ? null : multiPages.detailPage(multiEvents(), key, { ...multiPageCtx(), fromCatalog: from === 'catalog' });
     if (!html) return notFound();
-    const b = Buffer.from(withPhone(html), 'utf8');
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length });
+    const page = require('./party-lobby-web').detail(multi, key, html);
+    const b = Buffer.from(withPhone(page), 'utf8');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length,
+      ...(page === html ? {} : { 'Cache-Control': 'no-store' }) });
     return res.end(b);
   }
   if (/^\/web\/multi\/board-img\//i.test(p)) return respondBoardCard(res, 'multi', p);
@@ -7461,6 +7472,7 @@ function respondMultiWeb(res, url) {
 }
 // POST /web/multi/keep/<eventKey>[?banner=<bannerKey>] and /web/multi/unkeep (Keep / Remove of the Union Cross Catalog): JSON {ok, why?}
 function respondMultiPost(res, url) {
+  if (url.startsWith('/web/multi/lobby/')) return require('./party-lobby-web').respond(res, multi, url, true);
   const p = url.split('?')[0];
   const json = (code, o) => { const b = Buffer.from(JSON.stringify(o), 'utf8'); res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Length': b.length }); res.end(b); };
   const m = /^\/web\/multi\/keep\/([^/]+)$/i.exec(p);
@@ -7480,7 +7492,11 @@ function respondMultiPost(res, url) {
 // ---------------------------------------------------------------------------
 // Avvio
 // ---------------------------------------------------------------------------
-function start() {
+function start(attach) {
+  const serveGame = (kind, server, ...binding) => {
+    if (typeof attach === 'function') { attach(kind, server); return server; }
+    return server.listen(...binding);
+  };
   console.log('--- server privato KHUX (fase B) ---');
   // MD5 dei pacchetti di risorse calcolati subito, non alla prima richiesta del client;
   // solo l'ultima versione (l'unica annunciata): con tutte, a dozzine di GB, il server si
@@ -7503,7 +7519,7 @@ function start() {
   else console.log(`master                   : ${served} tabelle valide`);
   console.log();
 
-  http.createServer(handler('http')).listen(HTTP_PORT, BIND_HOST, () => {
+  serveGame('http', http.createServer(handler('http')), HTTP_PORT, BIND_HOST, () => {
     console.log(`in ascolto su http://${BIND_HOST}:${HTTP_PORT}`);
   }).on('error', (e) => console.error('HTTP non avviato:', e.message));
 
@@ -7514,7 +7530,7 @@ function start() {
     // poi fallisce: e' l'unico modo di vedere il nome se il DNS non passa da noi
     // (LDPlayer risolve fuori dal guest e noi dirottiamo solo il TCP).
     const sniSeen = new Set();
-    https.createServer(
+    serveGame('https', https.createServer(
       {
         key: fs.readFileSync(key),
         cert: fs.readFileSync(cert),
@@ -7527,7 +7543,7 @@ function start() {
         },
       },
       handler('https')
-    ).listen(HTTPS_PORT, BIND_HOST, () => {
+    ), HTTPS_PORT, BIND_HOST, () => {
       console.log(`in ascolto su https://${BIND_HOST}:${HTTPS_PORT}`);
     }).on('tlsClientError', (e, sock) => {
       const sni = sock.servername || '-';
@@ -7537,6 +7553,7 @@ function start() {
     console.log('HTTPS disattivato: certificato assente. Generalo con server/make-cert.sh');
   }
 
+  if (typeof attach === 'function') return;
   multi().startPhoton(); // Photon emulator for the Union Cross rooms (photon.js; KHUX_PHOTON=0 off, KHUX_PHOTON_PORT)
 
   if (DNS_ENABLED) {
