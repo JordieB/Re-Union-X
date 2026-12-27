@@ -145,7 +145,7 @@ recon/dl/ ext/ web/     Proprietary material — NOT versioned
 
 Hosted Coliseum PvP uses the other player's saved team for asynchronous matches. Each player keeps an independent save.
 
-Hosted Union standings count Lux earned in each Union from Monday 08:00 UTC until the next weekly reset. A transfer resets the player's weekly score and leaves earned Lux with its original Union. The parade reports the completed week. Existing scores without Union history remain personal.
+Open **Other > Notices > Union Lux** to see this week’s totals and last week’s results. A T beside a rank marks a tie. Hosted Union standings count Lux earned in each Union from Monday 08:00 UTC until the next weekly reset. A transfer resets the player's weekly score and leaves earned Lux with its original Union. The parade reports the completed week. Existing scores without Union history remain personal.
 
 Hosted Coliseum ranks players by the furthest round cleared in the selected Story or kept season. Earlier clears break ties, then player ID. Returning to the same season restores its standings. Personal prize thresholds and claims follow each save.
 

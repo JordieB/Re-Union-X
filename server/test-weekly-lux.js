@@ -50,6 +50,24 @@ try {
   left.publish();
   assert.equal(right.colosseum(800, 'tile').rank, 1, 'missing arrival sorts last');
   assert.deepEqual(left.colosseum(900, 'list').rows, []);
+  const { noticesPage } = require('./routes-info-album');
+  const start = require('./clock').weekStartOf(20);
+  const normal = noticesPage(start);
+  const hosted = noticesPage(start, { weeklyBoard: b });
+  assert.ok(hosted.includes('>Union Lux</span>'), 'the native Notices menu offers Union Lux');
+  assert.ok(hosted.indexOf('>Union Lux</span>') < hosted.indexOf('href="#n0"'));
+  assert.ok(hosted.includes('data-s="union-lux"'));
+  assert.deepEqual([...hosted.matchAll(/id="d(\d+)" data-s="([^"]+)"/g)].slice(0, -1).map(m => m[0]),
+    [...normal.matchAll(/id="d(\d+)" data-s="([^"]+)"/g)].map(m => m[0]));
+  assert.ok(!normal.includes('data-s="union-lux"'));
+  assert.ok(!noticesPage(start, { weeklyBoard: b, web: true }).includes('data-s="union-lux"'));
+  const text = html => html.split('data-s="union-lux"').pop().replace(/<[^>]+>/g, ' ');
+  assert.match(text(hosted), /This week.*2018-05-21.*2018-05-27.*1 +Anguis +10 Lux.*2 +Ursus +5 Lux.*T3 +Unicornis +0 Lux/);
+  assert.match(text(hosted), /Last week.*No Lux earned/);
+  assert.match(text(noticesPage(start + 7 * 86400000, { weeklyBoard: b })),
+    /This week.*No Lux earned.*Last week.*2018-05-21.*2018-05-27.*1 +Anguis +10 Lux/);
+  assert.deepEqual(lines.slice(-2), [21, 20].map(period =>
+    `[union-lux] notice slot=1 week=${period} rows=${period === 21 ? 'none' : '2:10:1,1:5:2,3:0:3,4:0:3,5:0:3'}`));
   assert.ok(lines.every(safe));
   assert.ok(!safe(lines[0] + ' extra'));
   assert.ok(!safe(lines[0].replace('profile', 'unknown')));

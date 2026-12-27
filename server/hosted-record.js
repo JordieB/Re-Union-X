@@ -3,7 +3,7 @@ const { workerData, parentPort } = require('node:worker_threads');
 const hosted = !!workerData?.hostedPlayer;
 const allowed = [
   /^\[colosseum\] (top|own|border|list|tile|clear|profile|members) slot=[01] course=\d+ rows=(none|[12]:\d+:[12](,[12]:\d+:[12])?)$/,
-  /^\[union-lux\] (current|parade) slot=[01] week=\d+ rows=(none|[1-5]:\d+:[1-5](,[1-5]:\d+:[1-5]){4})$/,
+  /^\[union-lux\] (current|parade|notice) slot=[01] week=\d+ rows=(none|[1-5]:\d+:[1-5](,[1-5]:\d+:[1-5]){4})$/,
   /^\[weekly-party\] (top|own|border|detail) slot=[01] week=\d+ rows=(none|[12]:\d+:[12](,[12]:\d+:[12])?)$/,
   /^\[weekly-lux\] (top|own|weekly|weekly-own|border|profile) slot=[01] week=\d+ rows=(none|[12]:\d+:[12](,[12]:\d+:[12])?)$/,
   /^\[photon\] \(\d+ ms\) response to op 226: rc 32764, 0 events$/,

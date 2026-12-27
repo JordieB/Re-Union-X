@@ -7088,7 +7088,7 @@ function handler(scheme) {
       }
       if (kind === 'noticespage') {
         noticesServedAt = Date.now();
-        const buf = Buffer.from(withPhone(infoAlbum.noticesPage(realNow())), 'utf8');
+        const buf = Buffer.from(withPhone(infoAlbum.noticesPage(realNow(), { weeklyBoard })), 'utf8');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': buf.length });
         return res.end(buf);
       }

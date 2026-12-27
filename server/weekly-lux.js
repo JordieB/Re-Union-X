@@ -75,6 +75,10 @@ module.exports = (source, { port = workerData?.hostedPlayer && workerData.rankin
     return rows;
   }
   const parade = week => unions('parade', week, players());
+  function notice(week) {
+    const pair = players();
+    return [week, week - 1].map(period => unions('notice', period, pair));
+  }
   function view(action, week) {
     const pair = players();
     const own = row => idOf(row) === id;
@@ -109,5 +113,5 @@ module.exports = (source, { port = workerData?.hostedPlayer && workerData.rankin
     print(`[colosseum] ${action} slot=${id - 1} course=${course} rows=${values || 'none'}`);
     return { rows, rank: rows.find(r => idOf(r.row) === id)?.rank || 0 };
   }
-  return { publish, view, party, member, parade, colosseum };
+  return { publish, view, party, member, parade, notice, colosseum };
 };

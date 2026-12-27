@@ -85,6 +85,16 @@ if (isMainThread) {
       assert.equal(p.weeklyLux.period, week);
       assert.deepEqual(completed, []);
     }
+    const request = Object.assign(new (require('node:events').EventEmitter)(), {
+      url: '/web/notices', headers: {}, method: 'GET',
+    });
+    let page;
+    t.handler('http')(request, { writeHead(code) { assert.equal(code, 200); }, end(data) { page = data.toString(); } });
+    request.emit('end');
+    const card = page.split('data-s="union-lux"')[1].split('class="bar"')[0].replace(/<[^>]+>/g, ' ');
+    const headings = day === '04' ? /This week.*No Lux earned.*Last week/ : /This week.*2026-12-28.*2027-01-03/;
+    assert.match(card, headings);
+    assert.match(card, /1 +Anguis +13 Lux.*2 +Ursus +12 Lux.*T3 +Unicornis +0 Lux.*T3 +Vulpes +0 Lux.*T3 +Leopardus +0 Lux/);
     const parity = results.map(row => row.userData.user.userId).sort();
     assert.deepEqual(parity, [1, 2]);
     assert.ok(results.every(row => row.userMedals && row.userKeyblade && row.userColosseum.userStageTotalCount === 1));
