@@ -59,9 +59,26 @@ module.exports = (source, { port = workerData?.hostedPlayer && workerData.rankin
     const row = standings(players(), week).find(r => idOf(r) === userId);
     return { lux: row?.lux || 0, rank: row?.rank || 0 };
   }
+  function unions(action, week, pair) {
+    const totals = [1, 2, 3, 4, 5].map(unionId => ({ unionId, lux: 0 }));
+    for (const player of pair) {
+      const period = player?.current?.period === week ? player.current : player?.previous;
+      if (period?.period !== week) continue;
+      for (const row of totals) {
+        const amount = period.unions?.[row.unionId];
+        if (Number.isSafeInteger(amount) && amount > 0) row.lux += amount;
+      }
+    }
+    const rows = totals.some(row => row.lux) ? rank(totals, row => row.unionId) : [];
+    const values = rows.map(r => [r.unionId, r.lux, r.rank].join(':')).join(',');
+    print(`[union-lux] ${action} slot=${id - 1} week=${week} rows=${values || 'none'}`);
+    return rows;
+  }
+  const parade = week => unions('parade', week, players());
   function view(action, week) {
     const pair = players();
     const own = row => idOf(row) === id;
+    if (action !== 'profile') unions('current', week, pair);
     const rows = standings(pair, week);
     const lastRank = standings(pair, week - 1).find(own)?.rank || 0;
     const rankingDatas = action === 'border' ? [] : rows;
@@ -73,5 +90,5 @@ module.exports = (source, { port = workerData?.hostedPlayer && workerData.rankin
     }
     return { rankingDatas, lastRank };
   }
-  return { publish, view, party, member };
+  return { publish, view, party, member, parade };
 };

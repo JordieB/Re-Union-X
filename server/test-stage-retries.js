@@ -47,6 +47,13 @@ if (isMainThread) {
   const before = p.lux;
   clear(9);
   assert.deepEqual(scores(), Array(3).fill(before + 9));
+  assert.deepEqual(p.weeklyLux.unions, { 1: before + 9 });
+  p.freeStone = 100;
+  call(t.respondUnionChange, { unionId: 2 });
+  assert.equal(p.weeklyLux.lux, 0);
+  start(39157); clear(17);
+  assert.deepEqual(p.weeklyLux.unions, { 1: before + 9, 2: 17 });
+  assert.equal(p.partyLux.credits[1].lux, before + 26);
   assert.equal(p.stageSkipTicket, 0);
   assert.equal(p.stageScores[1010], 0);
   assert.deepEqual(cases, {

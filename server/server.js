@@ -289,6 +289,7 @@ function route(url) {
   if (p === '/user/material/sell') return 'materialsell';
   if (p === '/moogleshop/buy') return 'moogleshopbuy';
   if (p === '/shop/medal/max') return 'medalmax';
+  if (weeklyBoard && p === '/ranking/parade') return 'unionparade';
   if (p === '/union/change') return 'unionchange';
   if (p === '/moogleshop/list') return 'moogleshoplist';
   if (/^\/stage\/\d+$/.test(p)) return 'stagelist';
@@ -2561,13 +2562,17 @@ function respondGachaPost(res, url) {
 
 // POST /union/change (azione 74, Other > Transfer Unions > OK > scelta della Union > OK), corpo
 // {unionId} 1-5. Stessa risposta della 71: solo userData.userDetail, i jewel il client li
-// rilegge. «It will cost 100 Jewels»; i lux settimanali/mensili non li teniamo (niente da azzerare).
+// rilegge. «It will cost 100 Jewels». Hosted weekly earnings remain with their original Union.
 const UNION_CHANGE_COST = 100;
 function respondUnionChange(res, body) {
   const now = serverTime();
   const id = Number(body?.unionId);
-  if (id >= 1 && id <= 5 && id !== player.unionId && (player.freeStone || 0) >= UNION_CHANGE_COST) {
+  if (Number.isInteger(id) && id >= 1 && id <= 5 && id !== player.unionId && (player.freeStone || 0) >= UNION_CHANGE_COST) {
     console.log(`  [union] ${player.unionId} -> ${id}, -${UNION_CHANGE_COST} jewel`);
+    if (weeklyBoard) {
+      weeklyLux();
+      player.weeklyLux.lux = 0;
+    }
     player.unionId = id;
     player.freeStone -= UNION_CHANGE_COST;
     savePlayer();
@@ -4093,7 +4098,11 @@ function weeklyLux(n = 0) {
     player.weeklyLux = { period, lux: 0 };
   }
   player.weeklyLux.lux += n;
-  if (weeklyBoard && n > 0) require('./party-lux').credit(player, period, n);
+  if (weeklyBoard && Number.isSafeInteger(n) && n > 0) {
+    require('./party-lux').credit(player, period, n);
+    const unions = player.weeklyLux.unions ||= {};
+    unions[player.unionId] = (unions[player.unionId] || 0) + n;
+  }
   return player.weeklyLux.lux;
 }
 
@@ -7030,6 +7039,12 @@ function handler(scheme) {
       if (kind === 'materialsell') return respondMaterialSell(res, entry.bodyDecoded);
       if (kind === 'moogleshopbuy') return respondMoogleshopBuy(res, entry.bodyDecoded);
       if (kind === 'medalmax') return respondMedalMax(res, entry.bodyDecoded);
+      if (kind === 'unionparade') {
+        const week = clock.weekIndex(realNow()) - 1;
+        return send(res, 200, { ret: ret(), unionParade: {
+          rankingUnionResult: weeklyBoard.parade(week), rankingUnionTopRanker: [],
+        } });
+      }
       if (kind === 'unionchange') return respondUnionChange(res, entry.bodyDecoded);
       if (kind === 'userupdate') return respondUserUpdate(res, entry.bodyDecoded);
       // GET /user/mission/list (azione 189): missions[] e beginnerLimitTime
@@ -7760,7 +7775,7 @@ module.exports._test = {
   applySteal, stealMultiplier, stageRandomEnemies, rareEnemyLuck, respondStageStart, respondStageClear, STAGE_POI, rewardRowById, ENEMY_DROP_TYPE,
   // server/test-limited.js
   missionsData, missionCount, respondMissionReceive, specialMissionCounter, kbSpecialGone, // server/test-mission-settle.js (I-365: respondParty)
-  respondParty: (res, kind, body) => respondPartyRanking(partyDeps(), res, kind, `/party/${kind.replace(/^party/, '')}`, body), limitedActive, LIMITED_ROTATION, pet, limitedGroupQuest, forceStoryQuest: (q) => { storyQuestForced = q; },
+  respondUnionChange, respondParty: (res, kind, body) => respondPartyRanking(partyDeps(), res, kind, `/party/${kind.replace(/^party/, '')}`, body), limitedActive, LIMITED_ROTATION, pet, limitedGroupQuest, forceStoryQuest: (q) => { storyQuestForced = q; },
   monthlySlot, limitedStoryMonth, forceLimitedStoryDay: (d) => { limitedStoryDayForced = d; },
   forceBeginnerStoryDay: (d) => { beginnerStoryDayForced = d; }, // server/test-beginner-switch.js (I-348 part 5)
   missionPeriod, limitedUnique, forcePvpWeekStart: (d) => { pvpWeekStartForced = d; pvpWeekMemo = { minute: null, start: null }; },

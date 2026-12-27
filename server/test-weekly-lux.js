@@ -22,6 +22,22 @@ try {
     assert.deepEqual(a.view('top', 20).rankingDatas.map(r => r.lux), [3]);
     assert.deepEqual(b.view('profile', 20), { lux: 0, rank: 0 });
   }
+  const contributor = (id, unions) => ({
+    ...player(id, 5), current: { period: 20, lux: 5, unions },
+  });
+  assert.deepEqual(a.parade(20), []);
+  second = contributor(2, { 1: 5, 2: 5 });
+  b.publish();
+  const tied = a.parade(20);
+  assert.deepEqual(tied.map(r => [r.unionId, r.lux, r.rank]),
+    [[1, 5, 1], [2, 5, 1], [3, 0, 3], [4, 0, 3], [5, 0, 3]]);
+  assert.deepEqual(b.parade(20), tied);
+  assert.deepEqual(a.parade(21), []);
+  const thirdView = open(() => contributor(1, { 2: 5 }), { port: port1, id: 1, print });
+  thirdView.publish();
+  assert.deepEqual(b.parade(20).slice(0, 2), [{ unionId: 2, lux: 10, rank: 1 }, { unionId: 1, lux: 5, rank: 2 }]);
+  b.view('weekly', 20);
+  assert.ok(lines.includes('[union-lux] current slot=1 week=20 rows=2:10:1,1:5:2,3:0:3,4:0:3,5:0:3'));
   assert.ok(lines.every(safe));
   assert.ok(!safe(lines[0] + ' extra'));
   assert.ok(!safe(lines[0].replace('profile', 'unknown')));
