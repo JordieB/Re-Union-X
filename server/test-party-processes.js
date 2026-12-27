@@ -74,3 +74,55 @@ function client() {
   });
   process.send({ pid: process.pid, slot, multiId, seq: t.player.multiRoomSeq || 0, worker: w.threadId });
 }
+if (process.argv[2] === 'client') client();
+else main();
+function main() {
+  const kids = ['0', '1'].map(slot => require('node:child_process').fork(__filename, ['client'], { env: { ...process.env, KHUX_PARTY_DIR: base,
+      KHUX_PARTY_SLOT: slot, KHUX_SAVE: path.join(base, 'temporary-player-' + slot + '.json'),
+      KHUX_LOG_DIR: path.join(base, 'test-logs-' + slot) }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }));
+  function get(i, op) {
+    return new Promise((resolve, reject) => {
+      const b = kids[i], lost = code => reject(Error('child ' + i + ' ended: ' + code));
+      b.once('exit', lost);
+      b.once('message', r => {
+        b.off('exit', lost);
+        if (r.failure)
+          reject(Error(r.failure + ' ' + op));
+        else
+          resolve(r);
+      });
+      if (op)
+        b.send(op);
+    });
+  }
+  const clock = setTimeout(() => { kids.forEach(k => k.kill()); process.exitCode = 1; }, 24000);
+  (async () => {
+    const [h, g] = await Promise.all([get(0), get(1)]);
+    A.notEqual(h.pid, g.pid);
+    A.equal(h.multiId, g.multiId);
+    A.notEqual(h.seq, g.seq);
+    A.deepEqual((await get(0, 'ready')).ready, [true, false]);
+    A.ok((await get(1, 'ready')).both);
+    A.ok((await get(0, 'state')).both);
+    const host = await get(0, 'create'), hm = await get(0, 'open');
+    A.deepEqual(hm, { master: 32760, game: [], retry: [] }, 'HTTP launch invisible in live worker');
+    const guest = await get(1, 'create'), gm = await get(1, 'open');
+    A.equal(guest.room, host.room, 'guest must adopt the ready host room');
+    A.equal(guest.stage, host.stage, 'guest must adopt the same stage');
+    A.deepEqual(guest.missions, host.missions, 'guest must adopt leader missions');
+    A.equal(gm.master, 0);
+    A.deepEqual(gm.game[0], { op: 226, rc: 0, actor: 2, members: [1, 2] });
+    A.deepEqual(gm.retry, [], 'identical guest retry must not return a rejection or second admission');
+    A.deepEqual(await get(1, 'start'), { blade: 2 });
+    const admitted = await get(0, 'messages');
+    A.deepEqual(admitted[0], { op: 226, rc: 0, actor: 1, members: [1, 2] });
+    A.deepEqual(await get(0, 'start'), { blade: 1 });
+    for (const i of [0, 1]) {
+      await get(i, 'send');
+      A.deepEqual(await get(1 - i, 'messages'), [{ event: 3, sender: i + 1, len: 28 }]);
+    }
+    await get(1, 'disconnect');
+    await get(0, 'disconnect');
+    console.log('PASS two independent synthetic full servers each with a real default worker, unscoped create, retry of the guest reliable seq3 game join, guest-first start, asymmetric blades and two-way 28-byte motion. Sockets stubbed.');
+  })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => { clearTimeout(clock); kids.forEach(k => k.kill()); f.rmSync(base, { recursive: true, force: true }); });
+}
