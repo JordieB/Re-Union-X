@@ -78,5 +78,33 @@ module.exports = async ({ peerHandler, packet, messages, photon, checkJoinWire }
     }
     assert.equal(join(1).take()[0].rc, 32764, 'one guest per redirect');
     console.log('PASS native direct 225, 226, reciprocal actor tables and guarded start');
+    await require('./test-native-events')({ h, g, pause, f });
+    const open = () => {
+      f.ready();
+      assert.equal(f.create(0).status, 200);
+      assert.equal(master(0).rc, 32760);
+      return join(0);
+    };
+    const replaced = open();
+    assert.equal(f.create(1).status, 200);
+    assert.equal(master(1).rc, 0);
+    const next = open();
+    assert.equal(join(1).take()[0].rc, 32764, 'old redirect cannot enter a replacement');
+    await pause();
+    assert.equal(replaced.take()[0].rc, 32764);
+    assert.equal(f.create(1).status, 200);
+    assert.equal(master(1).rc, 0);
+    next.peer.pendingParty.at = Date.now() - 10001;
+    await pause();
+    assert.equal(next.take()[0].rc, 32764, 'no solo success after timeout');
+    assert.equal(join(1).take()[0].rc, 32764);
+    console.log('PASS replacement, late guest and timeout');
+    f.ready();
+    assert.equal(f.create(0).status, 200);
+    const file = require('node:path').join(f.directory, 'party-launch-0.json'), fs = require('node:fs');
+    const stale = JSON.parse(fs.readFileSync(file));
+    stale.choice.multiStageId++;
+    fs.writeFileSync(file, JSON.stringify(stale));
+    assert.equal(master(0).rc, 32764, 'changed selection must invalidate the pending reservation');
   } finally { f.close(); }
 };
