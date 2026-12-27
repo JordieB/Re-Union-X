@@ -256,6 +256,48 @@ try {
   hostHandler.handler.onMessage(packet(5, Buffer.alloc(0), 4), hostHandler.rinfo);
   assert.equal(messages(hostHandler.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 1);
   assert.equal(hostHandler.logs.filter((line) => /deferred.*226.*actors 2.*events 2/.test(line)).length, 1);
+  fs.unlinkSync(path.join(dir, 'party-room-guest-1.json'));
+  const bigHost = peerHandler('0');
+  const bigRoom = { ...room, 248: { ...room[248], padding: 'x'.repeat(1800) } };
+  bigHost.handler.onMessage(packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]),
+    photon.wParams(bigRoom)]), 5), bigHost.rinfo);
+  assert.equal(messages(bigHost.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 0);
+  const bigGuest = peerHandler('1');
+  bigGuest.handler.onMessage(packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]),
+    photon.wParams({ ...room, 248: { T9fo: 1, uT8e: '340:17104021' },
+      249: { owner: 'real-guest' } })]), 5), bigGuest.rinfo);
+  const guestSeqs = fragmentSequences(bigGuest.sent);
+  assert.ok(guestSeqs.length > 1);
+  for (const [i, seq] of guestSeqs.entries()) {
+    const ack = Buffer.alloc(8);
+    ack.writeUInt32BE(seq, 0);
+    bigGuest.handler.onMessage(packet(1, ack, 8 + i), bigGuest.rinfo);
+  }
+  assert.ok(bigGuest.logs.some((line) => line.includes(`paired op 226 fragment ACK ${guestSeqs.length}/${guestSeqs.length}`)));
+  assert.ok(fs.existsSync(path.join(dir, 'party-room-guest-1.json')));
+  process.env.KHUX_PARTY_SLOT = '0';
+  bigHost.handler.onMessage(packet(5, Buffer.alloc(0), 6), bigHost.rinfo);
+  assert.ok(bigHost.sent.some((datagram) => datagram.includes(Buffer.from([8, 0, 1, 4]))));
+  const bigReply = messages(bigHost.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226);
+  assert.equal(bigReply.length, 1);
+  assert.deepEqual(bigReply[0].params[252], [1, 2]);
+  assert.equal(bigReply[0].params[248].padding.length, 1800);
+  assert.equal(bigReply[0].params[248][252], 2);
+  assert.deepEqual(Object.keys(bigReply[0].params[249]), ['1', '2']);
+  assert.equal(bigReply[0].params[249][1].owner, 'real-host');
+  assert.equal(bigReply[0].params[249][2].owner, 'real-guest');
+  assert.deepEqual(messages(bigHost.sent).filter((m) => m.kind === 'EVENT' && m.code === 255)
+    .map((m) => m.params[254]), [1, 2]);
+  const fragmentSeqs = fragmentSequences(bigHost.sent);
+  assert.ok(fragmentSeqs.length > 1);
+  for (const [i, seq] of fragmentSeqs.entries()) {
+    const ack = Buffer.alloc(8);
+    ack.writeUInt32BE(seq, 0);
+    bigHost.handler.onMessage(packet(1, ack, 8 + i), bigHost.rinfo);
+  }
+  assert.ok(bigHost.logs.some((line) => line.includes(`paired op 226 fragment ACK ${fragmentSeqs.length}/${fragmentSeqs.length}`)));
+  bigHost.handler.onMessage(packet(5, Buffer.alloc(0), 7), bigHost.rinfo);
+  assert.equal(messages(bigHost.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 1);
   delete process.env.KHUX_PARTY_DIR;
   delete process.env.KHUX_PARTY_SLOT;
   fs.writeFileSync(path.join(dir, 'party-approval-1.json'), JSON.stringify({
