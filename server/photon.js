@@ -9,6 +9,10 @@
 'use strict';
 
 const dgram = require('dgram');
+const partyWaiting = require('./party-waiting');
+const partyMatch = require('./party-match');
+const partyEvents = require('./party-events');
+const partyLaunch = require('./party-launch');
 
 const T = { ACK: 1, CONNECT: 2, VERIFY: 3, DISCONNECT: 4, PING: 5, RELIABLE: 6, UNRELIABLE: 7, FRAGMENT: 8 };
 const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -63,7 +67,13 @@ function hashEntriesRaw(raw) {
 const rawHash = (entries) => { const h = Buffer.alloc(3); h[0] = 0x68; h.writeUInt16BE(entries.length, 1); return Buffer.concat([h, ...entries.flatMap((e) => [e.key, e.val])]); };
 const rawInt = (n) => { const b = Buffer.alloc(5); b[0] = 0x69; b.writeInt32BE(n, 1); return b; };
 const rawByteKey = (n) => Buffer.from([0x62, n]);
-const rawIntArray = (a) => { const b = Buffer.alloc(5 + 4 * a.length); b[0] = 0x6e; b.writeInt32BE(a.length, 1); a.forEach((v, i) => b.writeInt32BE(v, 5 + 4 * i)); return b; };
+const stockIntArray = (a) => { const b = Buffer.alloc(5 + 4 * a.length); b[0] = 0x6e; b.writeInt32BE(a.length, 1); a.forEach((v, i) => b.writeInt32BE(v, 5 + 4 * i)); return b; };
+// Build 223 reads the pair as a typed array with one shared integer tag.
+const rawIntArray = actors => actors.length === 2
+  ? Buffer.concat([Buffer.from([0x79, 0, 2, 0x69]), ...actors.map(id => rawInt(id).subarray(1))])
+  : stockIntArray(actors);
+const roomCount = (raw, count) => rawHash(hashEntriesRaw(raw).map((e) =>
+  e.k === 252 ? { ...e, val: Buffer.from([0x62, count]) } : e));
 function wParamsRaw(params) {     // params: key -> raw Buffer
   const ents = Object.entries(params); const h = Buffer.alloc(2); h.writeUInt16BE(ents.length);
   return Buffer.concat([h, ...ents.flatMap(([k, v]) => [Buffer.from([Number(k)]), v])]);
@@ -120,17 +130,41 @@ const RESPONDERS = {
   // JoinGame on the GAME SERVER (226, role 'game'): response with player number, player list, room/player properties,
   // followed by the Join event (255). The properties the client sent are returned identical (raw bytes) plus the system keys.
   'game226': (peer, prm, raw) => {
-    const actor = 1;
+    const partyOnly = Number(prm[248]?.T9fo) === 1;
+    // The native Party panel crashes after a successful join. Close it before admitting either actor.
+    if (prm[248]?.T9fo === 1 && prm[248].ubct === true && partyWaiting.config())
+      return { rc: 32764, dbg: 'Use Details, then Begin Now.', params: {} };
+    const native = partyMatch.enter(prm, raw);
+    if (native === false) return partyMatch.closed();
+    const candidate = native ? native.match : partyWaiting.config()?.slot === '1'
+      ? partyWaiting.matchGuest({}, prm[248]?.uT8e) : null;
+    peer.partyOwner = candidate && candidate.room === prm[255] && partyWaiting.publishGuest({}, candidate, raw[249]);
+    if (native?.match && !peer.partyOwner) return partyMatch.closed();
+    const guestMatch = peer.partyOwner ? candidate : null;
+    const actor = guestMatch ? 2 : 1;
     const gp = hashEntriesRaw(raw[248] || Buffer.from([0x68, 0, 0]));
     if (process.env.KHUX_PHOTON_MAXP) gp.forEach((e) => { if (e.k === 255) e.val = Buffer.from([0x62, Number(process.env.KHUX_PHOTON_MAXP) || 1]); });   // MaxPlayers: test with 1 seat (the TARGET bar depends on the players)
     const have = new Set(gp.map((e) => (typeof e.k === 'number' ? e.k : -1)));
     const add = (k, val) => { if (!have.has(k)) gp.push({ key: rawByteKey(k), val }); };
     add(253, Buffer.from([0x6f, 1])); add(254, Buffer.from([0x6f, 1])); add(252, Buffer.from([0x62, 1])); add(248, rawInt(actor));
     const pp = raw[249] || Buffer.from([0x68, 0, 0]);
-    const actorProps = rawHash([{ key: rawInt(actor), val: pp }]);
-    peer.room = { name: prm[255], actors: [actor] };
-    return { raw: { 254: rawInt(actor), 252: rawIntArray([actor]), 248: rawHash(gp), 249: actorProps }, rc: 0,
-      events: [{ code: 255, raw: { 254: rawInt(actor), 252: rawIntArray([actor]), 249: pp } }] };
+    const hostProps = guestMatch?.playerProps;
+    const actors = guestMatch ? [1, 2] : [1];
+    const actorProps = rawHash(guestMatch ? [{ key: rawInt(1), val: hostProps },
+      { key: rawInt(2), val: pp }] : [{ key: rawInt(actor), val: pp }]);
+    peer.room = { name: guestMatch?.room || prm[255], actors };
+    const out = { raw: { 254: rawInt(actor), 252: rawIntArray(actors),
+      248: guestMatch ? roomCount(guestMatch.roomProps, 2) : rawHash(gp), 249: actorProps }, rc: 0,
+      events: [{ code: 255, raw: { 254: rawInt(actor), 252: rawIntArray(actors), 249: pp } }] };
+    if (native?.a.actor === 1 || (partyOnly && partyWaiting.config()?.slot === '0'))
+      out.defer = partyWaiting.publishHost({}, { room: prm[255], event: prm[248]?.uT8e,
+        launch: native?.a.ticket.id, roomProps: out.raw[248], playerProps: pp });
+    if (native) {
+      const session = native.match?.session || out.defer;
+      if (!session) return partyMatch.closed();
+      partyMatch.attach(peer, native, session);
+    }
+    return out;
   },
   // Authenticate (230): the client sends {217 auth type, 220 version, 224 appId, 211 ?}; OK response with no extra parameters
   230: (peer, prm) => { if (prm[221]) { peer.role = 'game'; return { rc: 0, params: process.env.KHUX_PHOTON_V === '1' ? { 221: prm[221] } : {} }; } return { rc: 0, params: {} }; },   // 221 = token received from the master: connection to the game server
@@ -138,6 +172,7 @@ const RESPONDERS = {
   226: (peer, prm) => peer.role === 'game' ? null : ({ op: process.env.KHUX_PHOTON_OP226 === '226' ? 226 : 227, rc: 0, params: { 255: prm[255], 230: GAME_ADDRESS, 221: 'reluxtoken' } }),
   // SetProperties (252): the client also sends them with an expected comparison (231, CAS): OK response like a Photon server (one room, one player)
   252: (peer, prm, raw) => {
+    if (peer.partyRound) return partyEvents.set(peer.partyRound, prm, raw);
     // room properties: cached, and the PropertiesChanged event (253) is sent back like a Photon server; KHUX_PHOTON_PCHG=0 turns it off
     const out = { rc: 0, params: {} };
     try {
@@ -151,8 +186,16 @@ const RESPONDERS = {
     } catch (e) { /* OK response anyway */ }
     return out;
   },
+  253: (peer, prm, raw, ch, tick) => peer.partyRound ? partyEvents.raise(peer.partyRound, prm, raw, ch, tick) : null,
   // JoinRandomGame (225, {248: expected properties}): no room (32760 NoRandomMatchFound): the client goes on to CreateGame (227)
-  225: () => ({ rc: 32760, dbg: 'No match found', params: {} }),
+  225: (peer, prm) => {
+    const native = partyMatch.find(prm[248]);
+    if (native === false) return partyMatch.closed();
+    const match = native !== undefined ? native :
+      Number(prm[248]?.T9fo) === 1 && partyWaiting.matchGuest({}, prm[248]?.uT8e);
+    return match ? { ...RESPONDERS[226](peer, { 255: match.room }), op: 225 }
+      : { rc: 32760, dbg: 'No match found', params: {} };
+  },
   // JoinLobby (229, {213: lobby name}): empty response + AppStats (226) and GameList (230, {222: game list}) events like the Photon master
   229: () => ({ rc: 0, params: {}, events: [
     { code: 226, params: { 228: 1, 229: 1, 227: 0 } },
@@ -244,13 +287,27 @@ function createHandler(logOut, transmit, address) {
   const log = (...x) => logOut(new Date().toISOString().slice(11, 23), ...x);   // time (UTC) on every line
   if (address) GAME_ADDRESS = address;
   const peers = new Map();            // "ip:port" -> peer
+  const timeAcks = new WeakMap();
+  function reportTime(peer) {
+    const a = peer.partyRound;
+    if (a?.stream && !a.closed) log(`[party-time] actor=${a.actor} room=${a.ticket.choice.roomId} ` +
+      `count=${peer.timeCount || 0} processMs=${peer.timeCost ?? 'none'}`);
+  }
   let nextPeer = 1;
   const t0 = Date.now();
   const now = () => (Date.now() - t0) >>> 0;
 
   function send(peer, cmds, challenge) {
     const h = Buffer.alloc(12);
-    h.writeUInt16BE(peer.id, 0); h[2] = 0; h[3] = cmds.length; h.writeUInt32BE(now(), 4); h.writeUInt32BE(challenge >>> 0, 8);
+    const sentTime = peer.partyEpoch === undefined ? now() : (Date.now() - peer.partyEpoch + (peer.correction?.adjust || 0)) >>> 0;
+    if (peer.clockLabel) {
+      log(`[party-clock] ${peer.clockLabel} uptimeMs=${now()} sentMs=${sentTime}`);
+      const { actor, ticket } = peer.partyRound;
+      log(`[party-sync] actor=${actor} room=${ticket.choice.roomId} adjustMs=${peer.correction?.adjust || 0} ` +
+        `radiusMs=${peer.correction?.radius ?? 'none'} reason=${peer.correction?.reason ?? 'no-sample'}`);
+      peer.clockLabel = null;
+    }
+    h.writeUInt16BE(peer.id, 0); h[2] = 0; h[3] = cmds.length; h.writeUInt32BE(sentTime, 4); h.writeUInt32BE(challenge >>> 0, 8);
     // datagrams of at most ~1150 bytes: commands are grouped, one that alone is larger goes by itself
     const groups = []; let cur = [], size = 12;
     for (const c of cmds) { if (cur.length && size + c.length > 1150) { groups.push(cur); cur = []; size = 12; } cur.push(c); size += c.length; }
@@ -260,6 +317,16 @@ function createHandler(logOut, transmit, address) {
       const out = Buffer.concat([hh, ...g]);
       if (process.env.KHUX_PHOTON_TX) log(`[photon] TX peer ${peer.id} (${now()} ms) ${out.toString('hex').slice(0, 400)}`);
       transmit(out, peer.port, peer.address);
+      for (const c of g) if (timeAcks.has(c)) {
+        peer.timeCount = (peer.timeCount || 0) + 1;
+        peer.timeCost = Math.min(60000, Math.max(0, Date.now() - timeAcks.get(c)));
+        reportTime(peer);
+      }
+      for (const c of g) if (movement.has(c)) {
+        const serial = c.readUInt32BE(8), unreliable = c[0] === T.UNRELIABLE;
+        const seq = unreliable ? c.readUInt32BE(12) : serial;
+        log(`[party-channel] type=${c[0]} channel=${c[1]} barrier=${unreliable ? serial : 'none'} seq=${seq}`);
+      }
     }
   }
   // peers that went quiet (or said goodbye) are forgotten; past MAX_PEERS the oldest goes
