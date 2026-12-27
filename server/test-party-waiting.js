@@ -317,3 +317,74 @@ try {
   delete process.env.KHUX_PARTY_SLOT;
   console.log('PASS party waiting');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+async function timerDelivery() {
+  const timerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-timer-'));
+  process.env.KHUX_PARTY_DIR = timerDir;
+  try {
+    const generation = 'timer-generation';
+    fs.writeFileSync(path.join(timerDir, 'party-0.json'), JSON.stringify({ generation, party: { partyId: 1 } }));
+    for (const name of ['party-approval-1.json', 'party-request-1.json'])
+      fs.writeFileSync(path.join(timerDir, name), JSON.stringify({ generation, hostSlot: '0' }));
+    const join = (room, properties) => packet(6, Buffer.concat([Buffer.from([0xf3, 2, 226]),
+      photon.wParams({ 255: room, 248: properties, 249: { owner: properties.owner } })]), 2);
+    const host = peerHandler('0');
+    host.handler.onMessage(join('timer-room', { T9fo: 1, uT8e: '337:17104021', owner: 'host' }), host.rinfo);
+    assert.equal(messages(host.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 0);
+    const guest = peerHandler('1');
+    guest.handler.onMessage(join('timer-room', { T9fo: 1, uT8e: '340:17104021', owner: 'guest' }), guest.rinfo);
+    process.env.KHUX_PARTY_SLOT = '0';
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const delivered = messages(host.sent);
+    const response = delivered.filter((m) => m.kind === 'RESPONSE' && m.op === 226);
+    assert.equal(response.length, 1);
+    assert.deepEqual(response[0].params[252], [1, 2]);
+    assert.equal(response[0].params[249][1].owner, 'host');
+    assert.equal(response[0].params[249][2].owner, 'guest');
+    assert.deepEqual(delivered.filter((m) => m.kind === 'EVENT' && m.code === 255)
+      .map((m) => m.params[254]), [1, 2]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(messages(host.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 1);
+    let previousGuest = guest;
+    for (const name of ['new-room', 'old-room']) {
+      const oldRoom = peerHandler('0');
+      oldRoom.handler.onMessage(join('old-room', { T9fo: 1, uT8e: '337:17104021', owner: 'old' }), oldRoom.rinfo);
+      oldRoom.handler.peers.values().next().value.pendingParty.at = Date.now() - 10001;
+      const newRoom = peerHandler('0');
+      newRoom.handler.onMessage(join(name, { T9fo: 1, uT8e: '337:17104021', owner: 'new' }), newRoom.rinfo);
+      oldRoom.handler.onMessage(packet(4, Buffer.alloc(0), 3), oldRoom.rinfo);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(timerDir, 'party-room-0.json'))).room, name);
+      const newGuest = peerHandler('1');
+      newGuest.handler.onMessage(join(name, { T9fo: 1, uT8e: '340:17104021', owner: name }), newGuest.rinfo);
+      previousGuest.handler.onMessage(packet(4, Buffer.alloc(0), 3), previousGuest.rinfo);
+      previousGuest = newGuest;
+      process.env.KHUX_PARTY_SLOT = '0';
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(messages(oldRoom.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 0);
+      const replies = messages(newRoom.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226);
+      assert.equal(replies.length, 1);
+      assert.equal(replies[0].params[249][2].owner, name);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(timerDir, 'party-room-0.json'))).room, name);
+    }
+    fs.unlinkSync(path.join(timerDir, 'party-room-guest-1.json'));
+    const stale = peerHandler('0');
+    stale.handler.onMessage(join('unused-room', { T9fo: 1, uT8e: '337:17104021', owner: 'host' }), stale.rinfo);
+    stale.handler.onMessage(packet(4, Buffer.alloc(0), 3), stale.rinfo);
+    waiting.publishHost({ directory: timerDir, slot: '0' },
+      { room: 'unused-room', event: '337:17104021', roomProps: prop, playerProps: prop });
+    const late = waiting.matchGuest({ directory: timerDir, slot: '1' }, '340:17104021');
+    assert.ok(late);
+    waiting.publishGuest({ directory: timerDir, slot: '1' }, late, prop);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(messages(stale.sent).filter((m) => m.kind === 'RESPONSE' && m.op === 226).length, 0);
+    console.log('PASS party timer delivery');
+  } finally {
+    delete process.env.KHUX_PARTY_DIR;
+    delete process.env.KHUX_PARTY_SLOT;
+    fs.rmSync(timerDir, { recursive: true, force: true });
+  }
+}
+timerDelivery().then(() => require('./test-party-retry')({ peerHandler, packet, messages, photon }))
+  .then(() => require('./test-native-match')({ peerHandler, packet, messages, photon, checkJoinWire }))
+  .then(() => require('./test-party-ticks')({ peerHandler, packet, photon }))
+  .catch((error) => { console.error(error); process.exitCode = 1; });
