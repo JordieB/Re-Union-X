@@ -38,6 +38,18 @@ try {
   assert.deepEqual(b.parade(20).slice(0, 2), [{ unionId: 2, lux: 10, rank: 1 }, { unionId: 1, lux: 5, rank: 2 }]);
   b.view('weekly', 20);
   assert.ok(lines.includes('[union-lux] current slot=1 week=20 rows=2:10:1,1:5:2,3:0:3,4:0:3,5:0:3'));
+  const scores = { 800: { last: 3, bestAt: '2018-04-01T11:00:00Z' } };
+  const post = (id, port, scores) => open(() => ({
+    colosseum: { scores, row: player(id, 1).row },
+  }), { id, port, print });
+  const left = post(1, port1, scores), right = post(2, port2, structuredClone(scores));
+  left.publish(); right.publish();
+  assert.equal(left.colosseum(800, 'top').rank, 1, 'same timestamp uses ID');
+  assert.equal(right.colosseum(800, 'own').rank, 2);
+  scores[800].bestAt = null;
+  left.publish();
+  assert.equal(right.colosseum(800, 'tile').rank, 1, 'missing arrival sorts last');
+  assert.deepEqual(left.colosseum(900, 'list').rows, []);
   assert.ok(lines.every(safe));
   assert.ok(!safe(lines[0] + ' extra'));
   assert.ok(!safe(lines[0].replace('profile', 'unknown')));

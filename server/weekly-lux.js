@@ -90,5 +90,24 @@ module.exports = (source, { port = workerData?.hostedPlayer && workerData.rankin
     }
     return { rankingDatas, lastRank };
   }
-  return { publish, view, party, member, parade };
+  function colosseum(course, action) {
+    // Each viewer selects a season independently. A kept season can still
+    // contain a peer's record after that peer returns to the Story course.
+    const entries = [];
+    for (const player of players()) {
+      const board = player?.colosseum;
+      const score = board?.scores[course];
+      if (!Number.isSafeInteger(score?.last) || score.last <= 0) continue;
+      const arrived = Date.parse(score.bestAt);
+      entries.push({ row: board.row, last: score.last, arrived: Number.isFinite(arrived) ? arrived : Infinity });
+    }
+    entries.sort((a, b) => b.last - a.last || a.arrived - b.arrived || idOf(a.row) - idOf(b.row));
+    const rows = entries.map(({ row, last, arrived }, index) => ({
+      row, last, arrived, rank: index + 1,
+    }));
+    const values = rows.map(r => [idOf(r.row), r.last, r.rank].join(':')).join(',');
+    print(`[colosseum] ${action} slot=${id - 1} course=${course} rows=${values || 'none'}`);
+    return { rows, rank: rows.find(r => idOf(r.row) === id)?.rank || 0 };
+  }
+  return { publish, view, party, member, parade, colosseum };
 };
