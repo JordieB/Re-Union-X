@@ -1,0 +1,29 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { MessageChannel } = require('node:worker_threads');
+const open = require('./weekly-lux');
+const { safe } = require('./hosted-record');
+assert.equal(open(() => {}), null);
+const { port1, port2 } = new MessageChannel(), lines = [];
+const print = line => lines.push(line);
+const player = (userId, lux) => ({ current: { period: 20, lux }, row: { userData: { user: { userId } } } });
+let second = player(2, 7);
+try {
+  const a = open(() => player(1, 3), { port: port1, id: 1, print });
+  const b = open(() => second, { port: port2, id: 2, print });
+  a.publish(); b.publish();
+  assert.deepEqual(a.view('profile', 20), { lux: 3, rank: 2 });
+  assert.equal(b.view('own', 21).lastRank, 1);
+  assert.equal(a.view('top', 22).lastRank, 0);
+  assert.deepEqual(a.view('border', 20).rankingDatas, []);
+  for (const lux of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    second = player(2, lux);
+    b.publish();
+    assert.deepEqual(a.view('top', 20).rankingDatas.map(r => r.lux), [3]);
+    assert.deepEqual(b.view('profile', 20), { lux: 0, rank: 0 });
+  }
+  assert.ok(lines.every(safe));
+  assert.ok(!safe(lines[0] + ' extra'));
+  assert.ok(!safe(lines[0].replace('profile', 'unknown')));
+  console.log('PASS weekly eligibility, previous period, expiry, solo fallback and receipt filtering');
+} finally { port1.close(); port2.close(); }
