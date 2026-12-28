@@ -393,6 +393,7 @@ function respondStatus(res) {
 const clock = require('./clock');
 const STARTED_AT = Date.now();
 const REVISION = Number(process.env.KHUX_REVISION || 0); // BASE della revisione del master
+const HOSTED_BURST_ZERO = require('./hosted-record').hosted && ['0', '1'].includes(process.env.KHUX_PARTY_SLOT);
 // KHUX_BENCH_ENEMY_ATK=N (solo banco, run-server.ps1 -EnemyAtk N): attacco dei nemici della tabella
 // enemy x N nel master servito, per provare skill come Second Chance (serve finire a terra). Il client
 // prende le statistiche dei nemici dal master, non dalle risposte di battaglia. La revisione servita
@@ -717,7 +718,8 @@ const seasonTerm = (realMs) => 1000 * gachaSeasons.activeSeasons(realMs)
   .reduce((n, a) => n + gachaSeasons.SEASONS.findIndex((x) => x.key === a.key) + 1, 0);
 
 // revisione del master calcolata (spec 3.3): BASE = KHUX_REVISION, piu' le scadenze passate
-const masterRevisionNow = () => clock.masterRevision(REVISION, realNow()) + storyTranche() + seasonTerm(realNow()) + (BENCH_ENEMY_ATK > 1 ? 90000 + BENCH_ENEMY_ATK : 0)
+// Hosted players share the next base master revision so login refreshes both sides together.
+const masterRevisionNow = () => clock.masterRevision(REVISION + Number(HOSTED_BURST_ZERO), realNow()) + storyTranche() + seasonTerm(realNow()) + (BENCH_ENEMY_ATK > 1 ? 90000 + BENCH_ENEMY_ATK : 0)
   + (BENCH_SKILL_PROB !== null ? 80000 + BENCH_SKILL_PROB + 1 : 0) + (player.hscListRev || 0) + (player.apFreeRev || 0) + (player.jpVoiceRev || 0);
 // Revisione della sessione: fissata all'inizio di ogni login (POST /system/login, la prima risposta
 // con ret() della sequenza) e usata da ret(), /system/resourcesize e dal master servito per tutta la
@@ -779,6 +781,18 @@ function supernovaGroups() {
 // occorrenza), in ora finta con lo scostamento del mese della revisione
 // I-389: the seasonal currencies (type 41 id 1-3) reach the client as our material rows 901-903 (own name and icon)
 const servedMasterRows = (name, realMs) => seasonalWallet.servedRows(name, servedMasterRowsBase(name, realMs));
+function hostedBurstAlias() {
+  const zero = masterRows('burst').filter(row => row && row.burstId === 0);
+  const blank = value => Array.isArray(value) ? value.every(blank) :
+    typeof value === 'string' ? value === '' : value === 0;
+  if (zero.length !== 1 || !Object.values(zero[0]).every(blank)) return null;
+  const used = new Set([...masterRows('burst'), ...masterRows('medal')]
+    .map(row => row && row.burstId)
+    .filter(id => Number.isInteger(id) && id >= 0 && id <= 2147483647));
+  let id = 1;
+  while (used.has(id) && id < 2147483647) id++;
+  return used.has(id) ? null : id;
+}
 function servedMasterRowsBase(name, realMs) {
   const rows = masterRows(name);
   // buff / debuff cap by Story (buff-cap.js, user 03-12): misc 312 = ±3 / ±7 / ±15
@@ -787,7 +801,13 @@ function servedMasterRowsBase(name, realMs) {
     return FREE_AP_REFILL ? m.map((r) => (r.miscId === 112 ? { ...r, value: 0 } : r)) : m;
   }
   // optional Japanese voices (jp-voices.js, user 09-12-2026): the voiced special attacks on their JP copy
-  if (name === 'burst') return jpVoices.servedBurstRows(rows, JP_VOICES);
+  if (name === 'burst') {
+    if (!HOSTED_BURST_ZERO) return jpVoices.servedBurstRows(rows, JP_VOICES);
+    const alias = hostedBurstAlias();
+    if (alias === null) return jpVoices.servedBurstRows(rows, JP_VOICES);
+    return jpVoices.servedBurstRows(rows.map(row => row.burstId === 0 ?
+      { ...row, burstId: alias } : row), JP_VOICES);
+  }
   if (name === 'skill' && BENCH_SKILL_PROB !== null) {
     return rows.map((r) => ({ ...r, invokeProb: BENCH_SKILL_PROB * 100, invokeProbPerLv: 0 }));
   }
@@ -800,7 +820,12 @@ function servedMasterRowsBase(name, realMs) {
     const roots = supernovaGroups();
     const grouped = rows.map((r) => (roots.has(r.medalId) ? { ...r, groupId: roots.get(r.medalId) } : r));
     // optional Japanese voices (jp-voices.js, user 10-12-2026): the Medal detail plays the medal's JP voice line
-    return jpVoices.servedMedalRows(grouped, masterRows('burst'), JP_VOICES);
+    const served = jpVoices.servedMedalRows(grouped, masterRows('burst'), JP_VOICES);
+    if (!HOSTED_BURST_ZERO) return served;
+    const alias = hostedBurstAlias();
+    if (alias === null) return served;
+    return served.map(row => !row.validBurst && row.burstId === 0 ?
+      { ...row, burstId: alias } : row);
   }
   // drawMedalType: bannerUrl/detailUrl sono percorsi (server/make-banners.js); l'indirizzo http si
   // aggiunge qui (max 128 byte, strncpy del client)
