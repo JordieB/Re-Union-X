@@ -16,6 +16,7 @@ const unit = [
   'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support',
   'cross-coins', 'weekly', 'combined', 'waiting', 'gameplay-boundary', 'stock-coop-composition',
   'interrupted-clear', 'colosseum-routes',
+  'burst-zero-served', 'burst-zero-fallback',
 ];
 const local = [
   'hosted-loopback', 'hosted-ingress', 'hosted-client', 'hosted-link', 'hosted-player',
