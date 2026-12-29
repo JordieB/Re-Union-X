@@ -1,0 +1,65 @@
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const routes = require('./routes-raid');
+const { coinRows } = require('./raid-rewards');
+
+const date = '2019-10-07';
+const event = { key: 'weekly/Beginner', censusId: 'weekly', available: true,
+  stageId: 980001, evStageId: 8001, enemyId: 2000010, tier: 'Beginner',
+  upMinutes: 20, useAp: 10, questAp: [0, 5, 90], start: date, end: '2019-10-13' };
+const { enemyId, stageId } = event;
+const { victory, mvp, all } = coinRows({ enemyId, date, tier: event.tier, level: 1 });
+const tables = {
+  stage: [{ stageId }],
+  raidEnemy: [1000, 100].map((hp, i) => ({
+    raidEnemyId: enemyId + i, weakness: i + 1, validGrowth: 1, baseLv: [1], hp: [hp],
+    validParts: i ? 0 : 1, parts: [enemyId + 1], rewardId: [victory.raidRewardId],
+    mvpRewardId: [mvp.raidRewardId], destroyAllRewardId: [all.raidRewardId],
+  })),
+  raidReward: [victory, mvp, all],
+};
+const users = [1, 2].map(userId => ({ userId, name: 'Tester ' + userId, level: 7, userAvatar: {} }));
+const file = path.join(require('node:os').tmpdir(), 'pair-raids.json');
+const lock = new Int32Array(new SharedArrayBuffer(4));
+let now = Date.parse('2026-10-27T10:00:00Z');
+function character(id) {
+  const player = { ap: 100, lux: 0, titles: [] };
+  const view = () => ({ generation: 'synthetic', createdAt: 42, userId: id, users });
+  const api = routes({
+    assistance: { file, lock, view, id }, player, savePlayer() {},
+    masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event] }),
+    storyWeek: () => ({ shopFrom: date, shopTo: event.end }), realNow: () => now,
+    serverTime: () => now, serverTimeAt: ms => ms, clock: { monthIndex: () => 1 },
+    raidUser: () => users[id - 1], ret: () => ({}), send: (res, code, body) => { res.data = body; },
+    userPointData: () => ({ ap: player.ap }), userDetailData: () => ({}), stageResumptionData: () => ({}),
+    apNow: () => player.ap, changeAp: d => { player.ap += d; }, beginBattle: k => { player.deck = k; },
+    battlePoints: (p, burst, factor) => { player.lux += p.lux * factor; return p.lux * factor; },
+    inventoryBlocks: () => ({ userTitles: [] }), supportUsers: () => [], log() {},
+  });
+  function call(name, body) {
+    const res = {};
+    api[name](res, body);
+    return res.data;
+  }
+  return { player, call, spawn() { api.onStageClear(stageId, { raidPoint: 9000 }); return player.raid.boss.raidId; } };
+}
+
+const owner = character(1), helper = character(2);
+const raidId = owner.spawn();
+assert.equal(helper.call('notice').raidNotice.isOthersRaid, 0);
+owner.call('start', { raidId, userKeybladeId: 3 });
+owner.call('clear', { parts: [], getPoint: { lux: 0 } });
+assert.equal(helper.call('notice').raidNotice.isOthersRaid, 1, 'Giving up should publish the active Party request');
+const requests = helper.call('list').raids;
+assert.equal(requests.length, 1);
+assert.equal(requests[0].discoverer.userId, 1);
+assert.equal(requests[0].raid.raidId, raidId);
+const entered = helper.call('start', { raidId, userKeybladeId: 8 });
+assert.equal(entered.raid.parts[0].hp, 1000);
+assert.equal(helper.player.deck, 8);
+assert.equal(owner.player.deck, 3);
+helper.call('clear', { parts: [{ partsId: 1, hp: 600, damage: 400 }], getPoint: { lux: 200 } });
+assert.equal(owner.call('list').selfRaid.raid.parts[0].hp, 600);
+assert.equal(helper.player.lux, 200);
+assert.equal(owner.player.lux, 0);

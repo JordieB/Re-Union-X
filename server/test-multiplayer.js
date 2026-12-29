@@ -13,7 +13,7 @@ const unit = [
   'party-ui', 'party-window', 'party-clock', 'party-pacing', 'party-contention', 'party-worker',
   'party-waiting', 'native-stage', 'party-lux', 'weekly-lux',
   'hosted-bridge', 'hosted-calendar', 'hosted-cli', 'hosted-dispatch', 'hosted-frames',
-  'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support',
+  'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support', 'raid-assistance',
   'cross-coins', 'weekly', 'combined', 'waiting', 'gameplay-boundary', 'stock-coop-composition',
   'interrupted-clear', 'colosseum-routes',
   'burst-zero-served', 'burst-zero-fallback',
