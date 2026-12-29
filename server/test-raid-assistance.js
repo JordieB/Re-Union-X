@@ -7,7 +7,7 @@ const { coinRows } = require('./raid-rewards');
 const date = '2019-10-07';
 const event = { key: 'weekly/Beginner', censusId: 'weekly', available: true,
   stageId: 980001, evStageId: 8001, enemyId: 2000010, tier: 'Beginner',
-  upMinutes: 20, useAp: 10, questAp: [0, 5, 90], start: date, end: '2019-10-13' };
+  modelId: 7, upMinutes: 20, useAp: 10, questAp: [0, 5, 90], start: date, end: '2019-10-13' };
 const { enemyId, stageId } = event;
 const { victory, mvp, all } = coinRows({ enemyId, date, tier: event.tier, level: 1 });
 const tables = {
@@ -30,7 +30,7 @@ function character(id, player = { ap: 100, lux: 0, titles: [] }) {
   const api = routes({
     rules: player.rules,
     assistance: { file, lock, view, id, run: hostRun }, player, savePlayer() {},
-    masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event] }),
+    masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event], models: player.demos }),
     storyWeek: () => ({ shopFrom: player.week || date, shopTo: player.week || event.end }), realNow: () => now,
     serverTime: () => now, serverTimeAt: ms => ms, clock: { monthIndex: () => 1 },
     raidUser: () => users[id - 1], ret: () => ({}), send: (res, code, body) => { res.data = body; },
@@ -644,3 +644,73 @@ function membershipAfterReload() {
   assert.equal(character(2, saved[1]).call('list').raids[0].raid.raidId, request);
 }
 membershipAfterReload();
+
+
+function expiryPair() {
+  const finder = character(2), aide = character(1);
+  finder.player.demos = { '0007': { escape: true } };
+  aide.call('notice');
+  const raidId = finder.spawn();
+  giveUp(finder, raidId);
+  assert.equal(finder.player.raid.boss.hasEscapeDemo, true);
+  return { finder, aide, raidId };
+}
+
+function timedList(victory) {
+  const { finder, aide, raidId } = expiryPair();
+  const request = { raidId };
+  assert.equal(aide.call('start', request).raid.useAp, 10);
+  now += 21 * 60000;
+  const c = character(2, JSON.parse(JSON.stringify(finder.player)));
+  c.call('notice');
+  assert.equal(c.call('reward').raidRewards.length, 0);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    const list = c.call('list');
+    assert.equal(list.selfRaid.raidStatus, 0, 'no escape while a paid attempt can still win');
+    assert.equal(list.raids.length, 0);
+  }
+  assert.equal(c.call('start', request).raid.raidId, 0);
+  assert.equal(c.player.ap, 100);
+  const out = aide.call('clear', hit(victory ? 0 : 500));
+  assert.equal(out.raidTimeStatus, victory ? 3 : 2);
+  assert.equal(c.call('list').selfRaid.raidStatus, victory ? 0 : 2);
+  assert.equal(c.call('list').selfRaid.raidStatus, 0);
+  assert.equal(c.call('reward').raidRewards.length, Number(victory));
+  assert.equal(c.call('reward').raidRewards.length, 0);
+  assert.equal(c.player.kills || 0, Number(victory));
+  assert.equal(aide.player.ap, 90);
+}
+timedList(true);
+timedList(false);
+
+// A real escape still has one ordinary demo if the boss model provides it.
+{
+  const { finder } = expiryPair();
+  now += 21 * 60000;
+  assert.equal(finder.call('list').selfRaid.raidStatus, 2);
+  assert.equal(finder.call('list').selfRaid.raidStatus, 0);
+  assert.equal(finder.call('reward').raidRewards.length, 0);
+}
+
+function overlappingExpiry(firstIsFinder, win) {
+  const { finder, aide, raidId } = expiryPair();
+  const first = firstIsFinder ? finder : aide, second = firstIsFinder ? aide : finder;
+  for (const who of [first, second]) who.call('start', { raidId });
+  now += 21 * 60000;
+  const ended = first.call('clear', hit(800));
+  assert.equal(ended.raidTimeStatus, 1, 'retreat while a peer can still win');
+  assert.equal(ended.reliefFlag, 0);
+  assert.equal(finder.call('list').selfRaid.raidStatus, 0);
+  const done = second.call('clear', hit(win ? 0 : 900));
+  assert.equal(done.raidTimeStatus, win ? 3 : 2);
+  assert.equal(finder.call('list').selfRaid.raidStatus, win ? 0 : 2);
+  for (const actor of [first, second]) {
+    assert.equal(actor.call('reward').raidRewards.length, Number(win));
+    assert.equal(actor.call('clear', hit(0)).getLux, 0);
+    assert.equal(actor.call('reward').raidRewards.length, 0);
+    assert.equal(actor.player.kills || 0, Number(win));
+  }
+}
+overlappingExpiry(true, true);
+overlappingExpiry(false, true);
+overlappingExpiry(true, false);
