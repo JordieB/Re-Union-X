@@ -33,6 +33,21 @@ function servedChecks(t) {
     assert.deepEqual(rows.map(r => r.num[0]), amounts);
     assert.ok(rows.every(r => r.type[0] === 16));
   }
+  // Census arrays describe the original event. The deck, the quest top
+  // and the debit use different fields under the served weekday override.
+  const weekly = index.entries.find(e => e.stageId === 980008);
+  const cash = index.entries.find(e => e.stageId === 980379);
+  const tiers = index.entries.filter(e => e.censusId === 'WW-E37768-1' && e.available);
+  assert.deepEqual(tiers.map(e => e.stageId), [980400, 980401, 980402]);
+  assert.deepEqual(cash.questAp, [5]);
+  for (const e of [...tiers, weekly]) assert.deepEqual(e.questAp, [0]);
+  for (const e of [...tiers, weekly, cash]) {
+    const stage = t.masterRows('stage').find(s => s.stageId === e.stageId);
+    assert.equal(stage.useAp, 5, 'weekday master display');
+    const costs = [monday, monday - 86400000].map(ms => questApAt(e, ms));
+    assert.deepEqual(costs, [5, 0], 'weekday charge and Sunday offer');
+    assert.equal(e.useAp, 10, 'boss attempts use their own AP');
+  }
   const finder = index.entries.find(e => e.stageId === 980400);
   assert.deepEqual(finder.levelDrops.map(d => d.level), [31, 71]);
   const story = index.story.bosses.find(b => b.stageId === 980429);
