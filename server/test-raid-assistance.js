@@ -514,3 +514,34 @@ function reapply() {
   assert.equal(substitute.call('list').raids.length, 0);
 }
 reapply();
+
+// A defeated Party boss may have outstanding paid entries. The return to
+// Quests must settle prior contributions even if the old app never clears.
+function pendingOffline(slot) {
+  const host = character(1), guest = character(2);
+  guest.call('notice');
+  const raidId = host.spawn();
+  giveUp(host, raidId);
+  const away = slot === 1 ? host : guest, winner = slot === 1 ? guest : host;
+  if (slot === 2) {
+    away.call('start', { raidId });
+    away.call('clear', hit(900));
+  }
+  away.call('start', { raidId });
+  winner.call('start', { raidId });
+  const frozen = JSON.stringify(away.player);
+  winner.call('clear', hit(0));
+  const back = character(slot, JSON.parse(frozen));
+  assert.equal(back.call('reward').raidRewards.length, 1, 'reconnect to Quests settles an eligible profile');
+  assert.equal(back.player.kills, 1);
+  assert.equal(back.player.ap, slot === 1 ? 90 : 80);
+  assert.equal(back.call('reward').raidRewards.length, 0);
+  const last = back.call('clear', hit(700));
+  assert.equal(last.raidTimeStatus, 4, 'a delayed live client can still report personal progress');
+  assert.equal(last.getLux, 8000000000);
+  assert.equal(back.call('clear', hit(700)).getLux, 0);
+  assert.equal(back.call('reward').raidRewards.length, 0);
+  assert.equal(back.player.kills, 1);
+}
+pendingOffline(1);
+pendingOffline(2);

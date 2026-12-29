@@ -154,7 +154,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
           // A stale deck should neither enter a fight nor claim a result.
           if (route === start && shared.closed(Number(args[1]?.raidId))) return unavailable(args[0]);
           if (shared.own) local.boss = shared.own.boss;
-          collect(state());
+          collect(state(), route === reward);
           route(...args);
         });
         assistance.deferSave?.(false);
@@ -350,13 +350,16 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     return boss.occ && String(boss.occ) >= BONUS_LEVEL_FROM && String(boss.occ) < BONUS_LEVEL_TO && bonus ? BONUS_LEVEL_STEP : 1;
   };
   // Only a character's own worker can update its inventory and missions.
-  // Leave a result waiting while that character still has a live attempt.
-  function collect(r) {
+  // Quests can collect an existing contribution after a disconnect. Keep
+  // the started snapshot for a delayed clear, even after the first payment.
+  function collect(r, onQuests = false) {
     for (const row of Object.values(shared.db.raids)) {
       const { id, key } = shared, person = row.people[id];
-      if (!row.won || row.characters[id] !== key || !person || person.paid || person.playing) continue;
+      if (!row.won || row.characters[id] !== key || !person || person.paid) continue;
+      const qualifies = row.owner === id || person.applied > 0;
+      if (person.playing && !(onQuests && qualifies)) continue;
       person.paid = true;
-      if (row.owner !== id && !(person.applied > 0)) continue;
+      if (!qualifies) continue;
       bossDefeated(r, row.boss, row.all, row.won, row);
       savePlayer();
     }
