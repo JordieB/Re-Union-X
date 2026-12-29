@@ -414,3 +414,40 @@ function reportOverkill() {
   claim(aide, 120);
 }
 reportOverkill();
+
+function connectionBeforeRequest() {
+  const finder = character(2), guest = character(1);
+  guest.call('notice');
+  const id = finder.spawn();
+  const opening = { raidId: id, userKeybladeId: 7 };
+  assert.equal(finder.call('start', opening).raid.useAp, 0);
+  assert.equal(guest.call('list').raids.length, 0, 'the finder has not cleared yet');
+  const restored = character(2, JSON.parse(JSON.stringify(finder.player)));
+  const replay = restored.call('start', { ...opening, userKeybladeId: 2 });
+  assert.equal(replay.raid.raidId, id, 'resume before the first help request');
+  assert.equal(replay.startRaidData.userKeybladeId, 7);
+  assert.equal(restored.player.ap, 100);
+  assert.equal(restored.player.raid.boss.fights, 1);
+  restored.call('clear', hit(770));
+  assert.equal(guest.call('list').raids[0].raid.parts[0].hp, 770);
+  assert.equal(guest.call('list').raids[0].raid.useAp, 10);
+  assert.equal(restored.call('clear', hit(0)).getLux, 0);
+  assert.equal(guest.call('list').raids[0].raid.parts[0].hp, 770);
+}
+connectionBeforeRequest();
+
+function disconnectedAndExpired() {
+  const finder = character(1), guest = character(2);
+  const oldId = finder.spawn();
+  finder.call('start', { raidId: oldId });
+  now += 21 * 60000;
+  const freshId = guest.spawn();
+  giveUp(guest, freshId);
+  const restored = character(1, JSON.parse(JSON.stringify(finder.player)));
+  assert.equal(restored.call('start', { raidId: freshId }).raid.raidId, freshId);
+  assert.equal(restored.player.ap, 90);
+  restored.call('clear', hit(500));
+  assert.equal(restored.call('clear', hit(0)).getLux, 0, 'orphan attempt cannot settle after a second battle');
+  assert.equal(guest.call('list').selfRaid.raid.parts[0].hp, 500);
+}
+disconnectedAndExpired();

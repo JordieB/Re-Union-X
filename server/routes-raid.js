@@ -245,18 +245,22 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     dropOrphan(r);
     const row = shared?.lookup(Number(body?.raidId));
     const boss = row?.boss || (!shared?.own && r.boss);
-    const resume = row && row.boss.raidId === r.attempt?.raidId;
     const same = !!boss && Number(body?.raidId) === boss.raidId;
     // The deck screen left open over the timer: refusing it is «200 ERROR :122», and OK resends it forever (bench 2-11).
     // The fight is played for free and ends as an escape at /raid/clear.
     const late = same && !alive(boss, nowMs);
     const open = same && !late;
+    // Before the first request the disconnected finder's fight is local.
+    // Resume that deck once, or release it when a new valid fight replaces it.
+    const local = shared && r.boss?.fighting && r.boss;
+    const resume = row ? row.boss.raidId === r.attempt?.raidId : open && local;
+    const blocked = local && !resume && alive(local, nowMs);
     // /clear carries no raid ID. A new, authorized encounter is the
     // boundary for abandoning a disconnected attempt against a closed raid.
     const old = r.attempt && shared?.db.raids[r.attempt.raidId];
     const abandoned = old && (old.won || nowMs >= old.boss.endsAt || !shared.lookup(r.attempt.raidId));
     const ap = open && !resume ? fight.listView(boss, nowMs, serverTimeAt).raid.useAp : 0;
-    if (!(open || late) || apNow() < ap || (r.attempt && !resume && !abandoned) || (shared && r.boss?.fighting)) {
+    if (!(open || late) || apNow() < ap || (r.attempt && !resume && !abandoned) || blocked) {
       // Missing fields on purpose: the client stops here with an error, so it cannot play a fight the server does not
       // count. Only a stale screen gets here: the client checks the AP of the list before asking.
       log(`[raid] start refused: raidId ${body?.raidId}, boss ${boss?.raidId}, AP ${apNow()} of ${ap}`);
@@ -267,6 +271,10 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       delete r.attempt;
       collect(r);
     }
+    if (local && !resume) {
+      local.fighting = false;
+      delete local.opening;
+    }
     if (ap) changeAp(-ap);
     if (late) log(`[raid] start after the timer (boss ${boss.raidId}): free fight, ends as an escape`);
     else if (row) {
@@ -276,11 +284,14 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
         r.attempt.support = Number(body?.supportUserId) || 0;
         r.attempt.raid = fight.listView(boss, nowMs, serverTimeAt).raid;
       }
+    } else if (!resume) {
+      fight.startFight(boss, nowMs);
+      if (shared) boss.opening = { deck: Number(body?.userKeybladeId) || 0, support: Number(body?.supportUserId) || 0 };
     }
-    else fight.startFight(boss, nowMs);
     if (!row) boss.fighting = late ? 'late' : true; // /raid/clear has no raidId: this is how it knows a fight is running
-    const deck = r.attempt?.deck ?? body?.userKeybladeId;
-    const support = r.attempt?.support ?? (Number(body?.supportUserId) || 0);
+    const initial = r.attempt || boss.opening;
+    const deck = initial?.deck ?? body?.userKeybladeId;
+    const support = initial?.support ?? (Number(body?.supportUserId) || 0);
     if (!resume) beginBattle(deck);
     savePlayer();
     send(res, 200, {
@@ -387,6 +398,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       savePlayer();
     } else if (boss?.fighting) {
       boss.fighting = false;
+      delete boss.opening;
       const parts = usableParts(body?.parts);
       const damage = shared?.party ? require('./raid-progress').firstHit(boss, parts) : damageOf(parts);
       boss.damage = (boss.damage || 0) + damage;
