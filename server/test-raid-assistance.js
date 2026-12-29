@@ -165,7 +165,9 @@ owner.call('clear', hit(0));
 assert.equal(helper.call('list').raids.length, 1);
 assert.equal(helper.call('list').selfRaid.raid.raidId, other);
 const restarted = character(2, JSON.parse(JSON.stringify(helper.player)));
-assert.equal(restarted.call('clear', hit(200)).getLux, 4000000000);
+const delayed = restarted.call('clear', hit(200));
+assert.equal(delayed.raidTimeStatus, 4, 'another player already won while the helper was inside');
+assert.equal(delayed.getLux, 4000000000);
 assert.equal(restarted.call('clear', hit(200)).getLux, 0);
 assert.equal(restarted.player.lux, 8000000300);
 assert.equal(restarted.call('member', { raidId: next }).mvpUserId, 1);
@@ -372,3 +374,13 @@ function inactiveHelper() {
   assert.equal(observer.call('member', { raidId: id }).discovererUserId, 2);
 }
 inactiveHelper();
+
+
+const slotTwo = character(2);
+slotTwo.player.left = true;
+const privateId = slotTwo.spawn();
+const local = slotTwo.call('member', { raidId: privateId });
+assert.deepEqual([local.discovererUserId, local.mvpUserId, local.cooperators[0].user.userId], [2, 2, 2]);
+assert.equal(slotTwo.call('start', { raidId: privateId }).discovererUserId, 2);
+slotTwo.call('clear', hit(0));
+assert.equal(slotTwo.call('member', { raidId: privateId }).discovererUserId, 2);

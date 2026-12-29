@@ -1,4 +1,6 @@
 'use strict';
+// Time status 4 shows the victory by another Party member (raid.md, bench observations).
+const PARTY_WIN = 4;
 const fight = require('./raid-fight');
 
 function enter(session, row, state, now) {
@@ -40,7 +42,7 @@ function finish(row, id, attempt, parts, now) {
     person.damage += applied;
     if (applied && !row.won) changes.push({ partsId: part.partsId, hp: part.hp - applied });
   });
-  if (row.won) return { victory: true, allPoints: row.all, raidTimeStatus: 3 };
+  if (row.won) return { victory: true, allPoints: row.all, raidTimeStatus: PARTY_WIN };
   const result = fight.clearFight(boss, changes, now);
   if (result.victory && !row.won) {
     row.won = now;

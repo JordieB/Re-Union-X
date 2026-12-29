@@ -450,7 +450,8 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
         mvpUserId: row.mvp || require('./raid-progress').top(row) });
     }
     const damage = r.boss && (!id || r.boss.raidId === id) ? r.boss.damage || 0 : r.lastFight && (!id || r.lastFight.raidId === id) ? r.lastFight.damage : 0;
-    send(res, 200, { ret: ret(), cooperators: [{ user: raidUser(), damage }], discovererUserId: USER_ID, mvpUserId: USER_ID });
+    const user = raidUser();
+    send(res, 200, { ret: ret(), cooperators: [{ user, damage }], discovererUserId: user.userId, mvpUserId: user.userId });
   }
 
   function notice(res) {
