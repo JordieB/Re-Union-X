@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 
 // Keep separate processes for the game clock, route singletons and worker hooks.
 const raidTests = ['raid-assistance', 'raid-fight', 'raid-rewards', 'raid-calendar', 'raid-pages'];
-const raidTables = ['raid-routes', 'raid-boards'];
+const raidTables = ['hosted-raids', 'raid-routes', 'raid-boards'];
 const unit = [
   'multi-routes', 'multi-clear', 'multi-schedule', 'multi-boards', 'multi-pages', 'multi-talk',
   'pvp-rules', 'pvp-opponents', 'pvp-preremove', 'pvp-routes', 'party-term',
