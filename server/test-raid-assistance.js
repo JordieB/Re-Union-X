@@ -768,3 +768,21 @@ function latePriorDay() {
   delete event.open;
 }
 latePriorDay();
+
+function finishUnpublishedReplacement(collectBeforeClear) {
+  const { finder, aide, raidId } = expiryPair();
+  aide.call('start', { raidId });
+  now += 21 * 60000;
+  const next = finder.spawn();
+  assert.equal(finder.call('start', { raidId: next }).raid.useAp, 0);
+  aide.call('clear', hit(0));
+  if (collectBeforeClear) assert.equal(finder.call('reward').raidRewards[0].raidId, raidId);
+  finder.call('clear', hit(0));
+  const rewards = finder.call('reward').raidRewards;
+  assert.equal(rewards.length, collectBeforeClear ? 1 : 2);
+  assert.equal(finder.player.kills, 2);
+  assert.equal(finder.player.raid.levels[event.key], 3, 'initial finder victory still advances the shared counter');
+  assert.equal(finder.call('reward').raidRewards.length, 0);
+}
+finishUnpublishedReplacement(true);
+finishUnpublishedReplacement(false);

@@ -377,7 +377,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     const newerOccurrence = row && r.levelOcc?.[lk] > boss.occ;
     if (finder && !newerOccurrence && (boss.month === undefined || boss.month === r.levelsMonth)) {
       // Two earned spawns can share a level if the first fight crosses expiry.
-      const sameRun = row && r.levelOcc?.[lk] === boss.occ;
+      const sameRun = shared && r.levelOcc?.[lk] === boss.occ;
       const level = sameRun ? Math.max(r.levels[lk] || FIRST_LEVEL, boss.level) : boss.level;
       r.levels[lk] = Math.min(MAX_LEVEL, level + levelStep(boss, nowMs, entryOf));
       (r.levelOcc ||= {})[lk] = boss.occ;
