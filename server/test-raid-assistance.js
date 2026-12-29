@@ -78,7 +78,12 @@ function interruptedRename() {
     };
     assert.throws(() => store.update(options, { raid: {}, ap: 10 }, s => { s.sequence++; }), /worker stopped/);
   } finally { fs.renameSync = rename; }
-  assert.equal(JSON.parse(fs.readFileSync(save)).ap, 20);
+  const before = fs.readFileSync(save);
+  assert.equal(JSON.parse(before).ap, 20);
+  fs.writeFileSync(save, JSON.stringify({ ap: 90 }));
+  assert.throws(() => store.hosted(profiles), /original character/);
+  assert.equal(JSON.parse(fs.readFileSync(save)).ap, 90);
+  fs.writeFileSync(save, before);
   store.hosted(profiles);
   assert.equal(JSON.parse(fs.readFileSync(save)).ap, 10);
   fs.writeFileSync(save, JSON.stringify({ ap: 8 }));
