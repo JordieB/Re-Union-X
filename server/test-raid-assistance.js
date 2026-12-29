@@ -86,3 +86,18 @@ function interruptedRename() {
   assert.equal(JSON.parse(fs.readFileSync(save)).ap, 8, 'recovery cannot overwrite later play');
 }
 interruptedRename();
+
+function overlap() {
+  const progress = require('./raid-progress');
+  const boss = { parts: [{ partsId: 1, hp: 1000 }, { partsId: 2, hp: 100 }], endsAt: now + 20000, fights: 1 };
+  const row = { boss, characters: {}, people: {} }, attempts = [{}, {}];
+  users.forEach((u, i) => progress.enter({ id: u.userId, key: String(i), user: () => u }, row, attempts[i], now));
+  progress.finish(row, 2, attempts[1].attempt, [{ partsId: 1, hp: 500 }], now);
+  const out = progress.finish(row, 1, attempts[0].attempt, [{ partsId: 1, hp: 500 }], now);
+  assert.equal(out.victory, true);
+  assert.equal(row.mvp, 2, 'first to reach tied score');
+  assert.equal(row.all, false);
+  assert.equal(row.people[1].damage, 500);
+  assert.equal(row.people[2].damage, 500);
+}
+overlap();
