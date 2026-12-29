@@ -20,7 +20,7 @@ const tables = {
   raidReward: [victory, mvp, all],
 };
 const users = [1, 2].map(userId => ({ userId, name: 'Tester ' + userId, level: 7, userAvatar: {} }));
-const file = path.join(require('node:os').tmpdir(), 'pair-raids.json');
+const file = path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'raid-')), 'pair.json');
 const lock = new Int32Array(new SharedArrayBuffer(4));
 let now = Date.parse('2026-10-27T10:00:00Z');
 function character(id) {
@@ -63,3 +63,26 @@ helper.call('clear', { parts: [{ partsId: 1, hp: 600, damage: 400 }], getPoint: 
 assert.equal(owner.call('list').selfRaid.raid.parts[0].hp, 600);
 assert.equal(helper.player.lux, 200);
 assert.equal(owner.player.lux, 0);
+
+// A worker may stop between publishing the raid and replacing its own save.
+function interruptedRename() {
+  const fs = require('node:fs'), store = require('./raid-store');
+  const save = file + '.character', profiles = [save, file + '.guest'];
+  const options = { ...store.hosted(profiles), id: 1, save };
+  fs.writeFileSync(save, JSON.stringify({ ap: 20 }));
+  const rename = fs.renameSync;
+  try {
+    fs.renameSync = (a, b) => {
+      if (b === save) throw Error('worker stopped');
+      rename(a, b);
+    };
+    assert.throws(() => store.update(options, { raid: {}, ap: 10 }, s => { s.sequence++; }), /worker stopped/);
+  } finally { fs.renameSync = rename; }
+  assert.equal(JSON.parse(fs.readFileSync(save)).ap, 20);
+  store.hosted(profiles);
+  assert.equal(JSON.parse(fs.readFileSync(save)).ap, 10);
+  fs.writeFileSync(save, JSON.stringify({ ap: 8 }));
+  store.hosted(profiles);
+  assert.equal(JSON.parse(fs.readFileSync(save)).ap, 8, 'recovery cannot overwrite later play');
+}
+interruptedRename();
