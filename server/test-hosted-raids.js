@@ -62,6 +62,14 @@ function game() {
   parentPort.on('message', ({ op, payload }) => {
     if (op === 'spawn') player.ap = 100;
     if (op === 'spawn') api.onStageClear(entry.stageId, { raidPoint: 9000 });
+    if (op === 'board') {
+      const request = { sphereBoardId: entry.sphereBoardIds[0], releaseMasuId: 1 };
+      const output = call(t.respondSphereUpdate, request);
+      const board = output.userSphere.userSphereDatas.find(b => b.sphereBoardId === request.sphereBoardId);
+      return parentPort.postMessage({ data: {
+        unlock: board?.unlockMasuIds, balance: output.userData.userPoint.raidSpherePoint,
+      } });
+    }
     const data = call(api[op === 'spawn' ? 'list' : op], payload);
     parentPort.postMessage({ data });
   });
@@ -105,12 +113,19 @@ async function exercise() {
     await guest('clear', { parts: [{ partsId: request.parts[0].partsId, hp: 0 }], getPoint: { lux: 100 } });
     await stop();
     [leader, guest] = open();
+    const balances = [];
     for (const call of [leader, guest]) {
       const result = await call('reward');
       assert.equal(result.data.raidRewards[0].raidId, raidId);
-      assert.ok([150, 210].includes(result.data.userData.userPoint.raidSpherePoint));
+      const coins = result.data.userData.userPoint.raidSpherePoint;
+      assert.ok([150, 210].includes(coins));
+      balances.push(coins);
       assert.equal((await call('reward')).data.raidRewards.length, 0);
     }
+    const purchase = await guest('board');
+    assert.deepEqual(purchase.data, { unlock: [1], balance: balances[1] - 100 });
+    assert.deepEqual(await guest('board'), purchase, 'the helper spends only once');
+    assert.equal((await leader('reward')).data.userData.userPoint.raidSpherePoint, balances[0]);
     const reverse = (await guest('spawn')).data.selfRaid.raid;
     await guest('start', { raidId: reverse.raidId });
     await guest('clear', { parts: [], getPoint: { lux: 0 } });
