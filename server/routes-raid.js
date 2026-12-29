@@ -117,12 +117,25 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
   inventorySnapshot, send, ret, clock, apNow, changeAp, raidUser, supportUsers, guiltLists, battlePoints, onDefeat = () => {}, beginBattle, grantItem, addPresent, medalCount, medalCap,
   stageState, webBase, rng = Math.random, log = console.log, rules = windows.DEFAULT }) {
   let shared = null;
+  // Both the level counter and the helper must refer to the same window.
+  // Keep this calculation shared for kept, weekly, daily and JP requests.
+  function occurrence(entry, ms) {
+    const win = windows.stateAt(entry, ms, rules);
+    const outside = !!win && !win.inside;
+    const occ = win?.inside && win.rule.levelReset === 'window'
+      ? `${entry.start}@${win.slot}` : occOf(entry, ms);
+    return { occ, outside };
+  }
   function eligible(boss) {
     if (!masterRows('stage').some(s => s.stageId === boss.stageId) ||
         !boss.parts.every(p => enemyRow(p.raidEnemyId))) return false;
     if (boss.key.startsWith('story/')) return storyIndex()?.bosses?.some(b => b.available && b.key === boss.key);
-    return [...currentEntries(), ...keptEntries()].some(e =>
-      e.key === boss.key && e.stageId === boss.stageId && occOf(e, realNow()) === boss.occ);
+    const nowMs = realNow();
+    return [...currentEntries(nowMs), ...keptEntries(nowMs)].some(e => {
+      if (e.key !== boss.key || e.stageId !== boss.stageId) return false;
+      const { occ, outside } = occurrence(e, nowMs);
+      return occ === boss.occ && outside === !!boss.outside;
+    });
   }
   // Keep the same synchronous response contract. Only hosted requests need
   // a transaction. Hold the response until the journal and profile agree.
@@ -458,9 +471,8 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     // a raid with opening hours (raid-windows.js, I-228): outside them the boss has a level counter of its own (<key>~out, the usual
     // rules), so playing outside the hours never moves the level of the windows; inside, a levelReset «window» raid (JP monthly
     // 2017) has one occurrence per window, the others their usual one (the week, or the Pacific day of a daily raid)
-    const win = windows.stateAt(entry, nowMs, rules), outside = !!win && !win.inside;
+    const { occ, outside } = occurrence(entry, nowMs);
     const lk = (catalog ? `${CATALOG_LEVEL_PREFIX}${entry.key}` : entry.key) + (outside ? OUTSIDE_LEVEL_SUFFIX : '');
-    const occ = win && win.inside && win.rule.levelReset === 'window' ? `${entry.start}@${win.slot}` : occOf(entry, nowMs);
     const level = (r.levelOcc || {})[lk] === occ ? r.levels[lk] || FIRST_LEVEL : FIRST_LEVEL; // a level belongs to one occurrence (week, or day of a daily raid) of the entry
     const fighter = rare || entry; // the rare boss: its own model, timer and AP
     const model = (raidIndex().models || {})[String(fighter.modelId).padStart(4, '0')] || {}; // keys are folder names, as in make-raid.js

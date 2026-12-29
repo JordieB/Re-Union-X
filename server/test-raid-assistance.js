@@ -27,6 +27,7 @@ function character(id, player = { ap: 100, lux: 0, titles: [] }) {
 
   const view = () => player.left ? null : ({ generation: 'synthetic', createdAt: 42, userId: id, users });
   const api = routes({
+    rules: player.rules,
     assistance: { file, lock, view, id }, player, savePlayer() {},
     masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event] }),
     storyWeek: () => ({ shopFrom: player.week || date, shopTo: player.week || event.end }), realNow: () => now,
@@ -273,3 +274,52 @@ function earlierDamage() {
   assert.equal(guest.player.raid.pending[0].partAllId, 0);
 }
 earlierDamage();
+
+
+function windowIdentity() {
+  const windows = require('./raid-windows');
+  const old = { ...event };
+  Object.assign(event, { family: 'monthly (30-minute)', jp: true, start: '2017-07-01', end: '2017-07-31' });
+  const rules = { ...windows.DEFAULT, costRule: windows.ORIGINAL_WINDOWS };
+  const actor = slot => character(slot, { rules, raid: { kept: event.censusId }, week: date, ap: 100, lux: 0, titles: [] });
+  const creator = actor(1), assistant = actor(2);
+  const counter = 'cat:' + event.key;
+  now = Date.parse('2026-10-27T03:05:00Z');
+  assistant.call('list');
+  const id = creator.spawn();
+  giveUp(creator, id);
+  assert.equal(windows.stateAt(event, now, rules).inside, true);
+  assert.equal(creator.player.raid.boss.occ, event.start + '@2026-10-27#0');
+  assert.equal(assistant.call('list').raids.length, 1, 'same JP monthly window');
+  assistant.call('start', { raidId: id });
+  assistant.call('clear', hit(0));
+  creator.call('notice');
+  assert.equal(creator.player.raid.levels[counter], 2);
+  assert.equal(assistant.player.raid.levels[counter], undefined);
+  now = Date.parse('2026-10-27T03:20:00Z');
+  const more = creator.spawn();
+  giveUp(creator, more);
+  now = Date.parse('2026-10-27T03:30:00Z');
+  assert.equal(windows.stateAt(event, now, rules).inside, false);
+  assert.equal(assistant.call('list').raids.length, 0);
+  assert.equal(assistant.call('start', { raidId: more }).raid, undefined);
+  now = Date.parse('2026-10-27T05:05:00Z');
+  creator.call('list');
+  const outside = creator.spawn();
+  giveUp(creator, outside);
+  assert.equal(assistant.call('list').raids[0].raid.level, 1, 'outside uses a separate counter');
+  assistant.call('start', { raidId: outside });
+  assert.equal(assistant.call('clear', hit(0)).getLux, 4000000000);
+  creator.call('notice');
+  assert.equal(creator.player.raid.levels[counter + '~out'], 2);
+  assert.equal(creator.player.raid.levels[counter], 2);
+  assert.deepEqual(assistant.player.raid.levels, {});
+  now = Date.parse('2026-10-27T13:05:00Z');
+  const evening = creator.spawn();
+  giveUp(creator, evening);
+  assert.equal(assistant.call('list').raids[0].raid.level, 1, 'fresh evening level');
+  Object.assign(event, old);
+  delete event.jp;
+  delete event.family;
+}
+windowIdentity();
