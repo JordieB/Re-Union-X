@@ -5,6 +5,43 @@ const { Worker, parentPort, workerData, MessageChannel } = require('node:worker_
 const fs = require('node:fs');
 const path = require('node:path');
 
+function servedChecks(t) {
+  const index = t.raidIndex();
+  const { questApAt } = require('./routes-raid');
+  const enemies = require('./master_data/raidEnemy.json');
+  const prizes = require('./master_data/raidReward.json');
+  // Date-independent checks against the shipped playable rows. The individual
+  // coins use slot one. Random replacements still use the row odds in play.
+  const cases = [
+    [980379, 371794, 5, [40, 10, 10]],
+    [980400, 6711039, 5, [40, 10, 10]],
+    [980008, 26153846, 5, [40, 10, 10]],
+    [980064, 150000000, 90, [120, 30, 30]],
+    [980299, 999999999999, 90, [240, 90, 90]],
+  ];
+  const monday = Date.UTC(2026, 11, 28, 18);
+  for (const [stageId, hp, cost, amounts] of cases) {
+    const entry = index.entries.find(e => e.stageId === stageId);
+    assert.ok(entry.available);
+    assert.equal(questApAt(entry, monday), cost);
+    assert.equal(questApAt(entry, monday - 86400000), 0);
+    assert.equal(entry.useAp, 10);
+    const enemy = enemies.find(e => e.raidEnemyId === entry.enemyId);
+    assert.equal(enemy.hp[0], hp);
+    const rows = [enemy.rewardId, enemy.mvpRewardId, enemy.destroyAllRewardId]
+      .map(ids => prizes.find(r => r.raidRewardId === ids[0]));
+    assert.deepEqual(rows.map(r => r.num[0]), amounts);
+    assert.ok(rows.every(r => r.type[0] === 16));
+  }
+  const finder = index.entries.find(e => e.stageId === 980400);
+  assert.deepEqual(finder.levelDrops.map(d => d.level), [31, 71]);
+  const story = index.story.bosses.find(b => b.stageId === 980429);
+  const body = enemies.find(e => e.raidEnemyId === story.enemyId);
+  assert.equal(body.hp[0], 8000);
+  const rare = prizes.find(r => r.raidRewardId === body.destroyAllRewardId[0]);
+  assert.deepEqual(rare.type.slice(0, rare.validReward), [3, 5]);
+}
+
 function game() {
   const server = require('./server'), t = server._test;
   const player = t.player;
@@ -14,6 +51,7 @@ function game() {
     return out;
   }
   if (!player.created) call(t.respondUserCreate, { name: 'Fixture ' + workerData.slot, unionId: 1 });
+  if (!workerData.slot) servedChecks(t);
   const entry = t.raidIndex().entries.find(e => e.stageId === 980064);
   assert.equal(entry.key, 'WW-W-2019-10-07/Beginner');
   // One served weekly row in each character's actual Shop week.
