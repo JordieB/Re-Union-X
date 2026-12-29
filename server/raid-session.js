@@ -33,6 +33,17 @@ function session(db, options, state, user, now, eligible) {
     return !!party && row?.generation === party.generation &&
       row.application === application && row.party === party.createdAt;
   }
+  // A fresh application invalidates the old invitation. Only another owner
+  // battle can renew it, and only for the same two characters in this Party.
+  function renew(row) {
+    if (!party || row.owner !== id || row.party !== party.createdAt ||
+        row.won || row.boss.endsAt <= now || published(row)) return false;
+    if (!row.characters[peer] || row.characters[peer] !== db.profiles[peer]) return false;
+    row.run = run;
+    row.generation = party.generation;
+    row.application = application;
+    return true;
+  }
   function visible(row) {
     return row && !row.won && now < row.boss.endsAt && authorized(row) &&
       (row.owner === id || eligible(row.boss));
@@ -64,6 +75,6 @@ function session(db, options, state, user, now, eligible) {
   }
   const saved = state.boss && db.raids[state.boss.raidId];
   const own = saved?.owner === id && authorized(saved) ? saved : null;
-  return { id, key, party, db, published, publish, requests, lookup, closed, own, user };
+  return { id, key, party, db, published, publish, renew, requests, lookup, closed, own, user };
 }
 module.exports = { session, allocate };

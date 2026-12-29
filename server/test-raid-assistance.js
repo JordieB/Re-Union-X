@@ -22,10 +22,11 @@ const tables = {
 const users = [1, 2].map(userId => ({ userId, name: 'Tester ' + userId, level: 7, userAvatar: {} }));
 const file = path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'raid-')), 'pair.json');
 const lock = new Int32Array(new SharedArrayBuffer(4));
+let application = 9;
 let now = Date.parse('2026-10-27T10:00:00Z');
 function character(id, player = { ap: 100, lux: 0, titles: [] }) {
 
-  const view = () => player.left ? null : ({ generation: 'synthetic', createdAt: 42, userId: id, users });
+  const view = () => player.left ? null : ({ generation: 'synthetic', createdAt: 42, userId: id, users: [users[0], { ...users[1], partyApplicantId: application }] });
   const api = routes({
     rules: player.rules,
     assistance: { file, lock, view, id }, player, savePlayer() {},
@@ -487,3 +488,29 @@ function staleDeck(result) {
 staleDeck('escaped');
 staleDeck('defeated');
 staleDeck('guest');
+
+
+function reapply() {
+  const host = character(1), guest = character(2);
+  guest.call('notice');
+  const id = host.spawn();
+  giveUp(host, id);
+  assert.equal(guest.call('list').raids[0].raid.raidId, id);
+  guest.player.left = true;
+  assert.equal(guest.call('list').raids.length, 0);
+  application++;
+  guest.player.left = false;
+  assert.equal(guest.call('list').raids.length, 0, 'approval alone cannot revive the stale invitation');
+  host.call('start', { raidId: id });
+  assert.equal(host.call('clear', hit(790)).reliefFlag, 1);
+  assert.equal(host.call('list').raids[0].isRelief, 1, 'a fresh finder clear republishes the request');
+  const list = guest.call('list').raids;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].raid.raidId, id);
+  assert.equal(list[0].raid.parts[0].hp, 790);
+  const substitute = character(2);
+  assert.equal(substitute.call('list').raids.length, 0);
+  giveUp(host, id);
+  assert.equal(substitute.call('list').raids.length, 0);
+}
+reapply();

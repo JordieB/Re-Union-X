@@ -404,6 +404,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       if (row?.characters[id] === key && row.people[id]?.playing) {
         const result = require('./raid-progress').finish(row, id, attempt, usableParts(body?.parts), nowMs);
         raidTimeStatus = result.raidTimeStatus;
+        if (!result.victory && shared.renew(row)) reliefFlag = 1;
         collect(r);
         getLux = battlePoints(body?.getPoint, body?.burst, luxFactorOf(row.boss, entryOfKey(row.boss.key), nowMs, rules));
       }
