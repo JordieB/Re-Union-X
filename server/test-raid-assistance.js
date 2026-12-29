@@ -221,7 +221,7 @@ function approvalBoundary() {
       users: [{ userId: 1 }, { userId: 2, partyApplicantId: applicant }] }) };
     return require('./raid-session').session(scratch, options, slot === 1 ? actor : guest, () => users[slot - 1], now, () => true);
   }
-  session().publish({ raidId: 72, endsAt: now + 1000, parts: [{ hp: 100 }] });
+  session().publish({ raidId: 72, endsAt: now + 1000, parts: [{ hp: 100, maxHp: 100 }] });
   slot = 2;
   assert.ok(session().lookup(72));
   approved = false;
@@ -255,3 +255,21 @@ function leaveAttempt() {
   assert.equal(caller.call('reward').raidRewards.length, 0);
 }
 leaveAttempt();
+
+// The first attempt happens before the request is visible. Its main HP
+// reduction still decides MVP and the participant's result.
+function earlierDamage() {
+  const finder = character(1), guest = character(2);
+  guest.call('notice');
+  const id = finder.spawn();
+  finder.call('start', { raidId: id });
+  finder.call('clear', hit(100));
+  guest.call('start', { raidId: id });
+  guest.call('clear', hit(0));
+  const report = guest.call('member', { raidId: id });
+  assert.equal(report.mvpUserId, 1);
+  assert.deepEqual(report.cooperators.map(x => x.damage), [900, 100]);
+  assert.equal(guest.player.raid.pending[0].mvpId, 0);
+  assert.equal(guest.player.raid.pending[0].partAllId, 0);
+}
+earlierDamage();
