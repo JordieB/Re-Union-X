@@ -46,9 +46,9 @@ function session(db, options, state, user, now, eligible) {
     // The first battle predates the public request. The main body never
     // recovers, so the lost HP is its exact contribution even after Give Up.
     const main = boss.parts[0].maxHp - boss.parts[0].hp;
-    const damage = boss.parts.reduce((sum, p) => sum + p.maxHp - p.hp, 0);
+    const applied = boss.parts.reduce((sum, p) => sum + p.maxHp - p.hp, 0);
     const row = { boss, owner: id, party: party.createdAt, application, run, generation: party.generation,
-      characters: { ...db.profiles }, people: { [id]: { user: user(), damage, main, reached: 0 } } };
+      characters: { ...db.profiles }, people: { [id]: { user: user(), damage: boss.damage ?? applied, applied, main, reached: 0 } } };
     db.raids[boss.raidId] = row;
     return row;
   }

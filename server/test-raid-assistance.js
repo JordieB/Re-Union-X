@@ -384,3 +384,33 @@ assert.deepEqual([local.discovererUserId, local.mvpUserId, local.cooperators[0].
 assert.equal(slotTwo.call('start', { raidId: privateId }).discovererUserId, 2);
 slotTwo.call('clear', hit(0));
 assert.equal(slotTwo.call('member', { raidId: privateId }).discovererUserId, 2);
+
+function reportOverkill() {
+  const discoverer = character(1), aide = character(2);
+  aide.call('notice');
+  const raidId = discoverer.spawn();
+  const enter = c => c.call('start', { raidId });
+  const report = c => c.call('member', { raidId }).cooperators.map(p => p.damage);
+  function clear(character, hp, damage) {
+    return character.call('clear', { parts: [{ partsId: 1, hp, damage }], getPoint: { lux: 1 } });
+  }
+  enter(discoverer);
+  clear(discoverer, 200, '2500');
+  assert.deepEqual(report(discoverer), [2500]);
+  enter(aide);
+  clear(aide, 100, -100);
+  assert.deepEqual(report(aide), [2500, 100]);
+  enter(aide);
+  clear(aide, 80);
+  assert.deepEqual(report(discoverer), [2500, 120]);
+  enter(aide);
+  clear(aide, 0, 2633044);
+  clear(aide, 0, 2633044);
+  assert.deepEqual(report(aide), [2500, 2633164]);
+  assert.equal(aide.call('member', { raidId }).mvpUserId, 1, 'the helper removed only 200 main HP');
+  assert.equal(aide.player.raid.pending[0].mvpId, 0);
+  assert.equal(aide.player.kills, 1);
+  assert.equal(aide.player.lux, 6);
+  claim(aide, 120);
+}
+reportOverkill();

@@ -3,6 +3,28 @@
 const PARTY_WIN = 4;
 const fight = require('./raid-fight');
 
+// The results screen reports damage, including overkill. Eligibility and
+// rank depend on applied HP loss instead. Native counts can be decimal strings.
+function displayDamage(value, fallback) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+$/.test(value))) return fallback;
+  const raw = Number(value);
+  return Number.isSafeInteger(raw) && raw >= 0 ? raw : fallback;
+}
+
+function firstHit(boss, parts) {
+  return boss.parts.reduce((sum, before) => {
+    const sent = findPart(parts, before);
+    if (!sent) return sum;
+    const removed = Math.max(0, before.hp - Number(sent.hp));
+    return sum + displayDamage(sent.damage, removed);
+  }, 0);
+}
+
+function findPart(parts, part) {
+  return parts.find(p => Number(p.partsId) === part.partsId) ||
+    parts.find(p => Number(p.raidEnemyId) === part.raidEnemyId);
+}
+
 function enter(session, row, state, now) {
   const { id, key } = session;
   const { boss, people } = row;
@@ -27,19 +49,19 @@ function finish(row, id, attempt, parts, now) {
   person.playing = false;
   const changes = [];
   boss.parts.forEach((part, index) => {
-    const sent = parts.find(p => Number(p.partsId) === part.partsId) ||
-      parts.find(p => Number(p.raidEnemyId) === part.raidEnemyId);
+    const sent = findPart(parts, part);
     const before = attempt.parts[index];
     if (!sent || !before || !Number.isSafeInteger(Number(sent.hp))) return;
     const damage = Math.max(0, before.hp - Number(sent.hp));
     if (!damage) return;
     if (part.downAt !== before.downAt && !row.won) return;
     const applied = row.won ? damage : Math.min(part.hp, damage);
-    if (!index && applied) {
+    if (!row.won && !index && applied) {
       person.main = (person.main || 0) + applied;
       person.reached = row.turn = (row.turn || 0) + 1;
     }
-    person.damage += applied;
+    person.applied = (person.applied || 0) + applied;
+    person.damage += displayDamage(sent.damage, applied);
     if (applied && !row.won) changes.push({ partsId: part.partsId, hp: part.hp - applied });
   });
   if (row.won) return { victory: true, allPoints: row.all, raidTimeStatus: PARTY_WIN };
@@ -51,4 +73,4 @@ function finish(row, id, attempt, parts, now) {
   }
   return result;
 }
-module.exports = { enter, finish, top };
+module.exports = { enter, finish, top, firstHit };

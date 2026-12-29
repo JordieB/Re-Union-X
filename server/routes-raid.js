@@ -328,7 +328,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       const { id, key } = shared, person = row.people[id];
       if (!row.won || row.characters[id] !== key || !person || person.paid || person.playing) continue;
       person.paid = true;
-      if (row.owner !== id && person.damage <= 0) continue;
+      if (row.owner !== id && !(person.applied > 0)) continue;
       bossDefeated(r, row.boss, row.all, row.won, row);
       savePlayer();
     }
@@ -388,7 +388,8 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     } else if (boss?.fighting) {
       boss.fighting = false;
       const parts = usableParts(body?.parts);
-      boss.damage = (boss.damage || 0) + damageOf(parts);
+      const damage = shared?.party ? require('./raid-progress').firstHit(boss, parts) : damageOf(parts);
+      boss.damage = (boss.damage || 0) + damage;
       const out = fight.clearFight(boss, parts, nowMs);
       raidTimeStatus = out.raidTimeStatus;
       getLux = battlePoints(body?.getPoint, body?.burst, luxFactorOf(boss, entryOfKey(boss.key), nowMs, rules));
