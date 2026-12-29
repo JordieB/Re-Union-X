@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { once } = require('node:events');
+const { once, EventEmitter } = require('node:events');
 const { Worker, parentPort, workerData, MessageChannel } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -45,6 +45,13 @@ function servedChecks(t) {
 function game() {
   const server = require('./server'), t = server._test;
   const player = t.player;
+  let http;
+  server.start((kind, service) => { if (kind === 'http') http = service; });
+  function supports(res) {
+    const req = Object.assign(new EventEmitter(), { url: '/stage/support/list', headers: {}, method: 'GET' });
+    http.emit('request', req, res);
+    req.emit('end');
+  }
   function call(fn, body) {
     let out;
     fn({ writeHead(status) { assert.equal(status, 200); }, end(bytes) { out = JSON.parse(bytes); } }, body);
@@ -62,6 +69,19 @@ function game() {
   parentPort.on('message', ({ op, payload }) => {
     if (op === 'spawn') player.ap = 100;
     if (op === 'spawn') api.onStageClear(entry.stageId, { raidPoint: 9000 });
+    if (op === 'story') {
+      const quest = t.masterRows('stage').find(s => s.stageKind === 1 && s.id === 24);
+      api.onStageClear(quest.stageId, { raidPoint: 0 });
+      return parentPort.postMessage({ data: call(api.list) });
+    }
+    if (op === 'share') {
+      player.supportUserMedalId = workerData.slot + 2;
+      call(t.respondStageStart, { stageId: 1010, supportUserId: 0, userKeybladeId: 1 });
+      return parentPort.postMessage({ data: { selected: player.supportUserMedalId } });
+    }
+    if (op === 'support') {
+      return parentPort.postMessage({ data: call(supports).supportUsers.map(u => u.supportUserId) });
+    }
     if (op === 'board') {
       const request = { sphereBoardId: entry.sphereBoardIds[0], releaseMasuId: 1 };
       const output = call(t.respondSphereUpdate, request);
@@ -139,6 +159,19 @@ async function exercise() {
       assert.equal((await call('reward')).data.raidRewards.length, 1);
       assert.equal((await call('reward')).data.raidRewards.length, 0);
     }
+    await Promise.all([leader('share'), guest('share')]);
+    const target = (await leader('story')).data.selfRaid.raid;
+    assert.equal(target.parts[0].hp, 12000, 'Story 24');
+    assert.equal((await leader('start', { raidId: target.raidId })).data.raid.useAp, 0);
+    await leader('clear', { parts: [], getPoint: { lux: 0 } });
+    assert.ok((await guest('list')).data.raids.find(r => r.raid.raidId === target.raidId));
+    assert.deepEqual((await guest('support')).data, [1, 2]);
+    const aided = await guest('start', { raidId: target.raidId, supportUserId: 1, userKeybladeId: 1 });
+    assert.equal(aided.data.raid.useAp, 10);
+    assert.equal(aided.data.supportUsers[0].supportUserId, 1);
+    assert.equal(aided.data.supportUsers[0].userMedal.userMedalId, 2);
+    await guest('clear', { parts: [{ partsId: target.parts[0].partsId, hp: 0 }], getPoint: { lux: 1 } });
+    assert.equal((await leader('member', { raidId: target.raidId })).data.mvpUserId, 2);
   } finally {
     await stop();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -325,3 +325,50 @@ function windowIdentity() {
   delete event.family;
 }
 windowIdentity();
+
+function restorePoints() {
+  now = Date.parse('2026-10-31T06:55:00Z');
+  const finder = character(1), guest = character(2);
+  guest.call('notice');
+  const id = finder.spawn();
+  giveUp(finder, id);
+  guest.call('start', { raidId: id });
+  const part = { partsId: 2, hp: 0 };
+  const sendPart = { parts: [part], getPoint: { lux: 41 } };
+  assert.equal(guest.call('clear', sendPart).getLux, 41);
+  now += 179999;
+  assert.equal(finder.call('start', { raidId: id }).raid.parts[1].hp, 0);
+  now++;
+  assert.equal(guest.call('start', { raidId: id }).raid.parts[1].hp, 50);
+  finder.call('clear', sendPart);
+  assert.equal(guest.call('list').raids[0].raid.parts[1].hp, 50, 'old part does not affect a new recovery');
+  now = Date.parse('2026-10-31T07:00:00Z');
+  assert.equal(guest.call('clear', sendPart).getLux, 82, 'Pacific Saturday starts while playing');
+  finder.call('start', { raidId: id });
+  finder.call('clear', hit(0));
+  assert.equal(guest.call('member', { raidId: id }).mvpUserId, 1);
+  assert.equal(guest.player.raid.pending[0].mvpId, 0);
+  assert.equal(guest.player.raid.pending[0].partAllId, 1);
+  assert.equal(guest.player.lux, 123);
+  assert.equal(finder.player.lux, 8000000041);
+  assert.equal(finder.player.ap, 80);
+  assert.equal(guest.player.ap, 80);
+  claim(guest, 150);
+  claim(finder, 180);
+}
+restorePoints();
+
+function inactiveHelper() {
+  const first = character(2), observer = character(1);
+  observer.call('notice');
+  const id = first.spawn();
+  giveUp(first, id);
+  giveUp(observer, id);
+  first.call('start', { raidId: id });
+  first.call('clear', hit(0));
+  assert.equal(observer.call('reward').raidRewards.length, 0, 'zero-damage spectator has no victory');
+  assert.equal(observer.player.kills, undefined);
+  assert.equal(first.player.kills, 1);
+  assert.equal(observer.call('member', { raidId: id }).discovererUserId, 2);
+}
+inactiveHelper();
