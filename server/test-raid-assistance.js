@@ -714,3 +714,57 @@ function overlappingExpiry(firstIsFinder, win) {
 overlappingExpiry(true, true);
 overlappingExpiry(false, true);
 overlappingExpiry(true, false);
+function replaceClosedRequest(abandon) {
+  const { finder, aide, raidId } = expiryPair();
+  aide.call('start', { raidId });
+  now += 21 * 60000;
+  finder.call('list');
+  const next = finder.spawn();
+  assert.notEqual(next, raidId, 'the helper can never block a new finder quest indefinitely');
+  giveUp(finder, next);
+  if (abandon) {
+    assert.equal(aide.call('start', { raidId: next }).raid.raidId, next);
+    aide.call('clear', hit(800));
+    assert.equal(finder.call('list').selfRaid.raid.parts[0].hp, 800);
+    assert.equal(finder.call('reward').raidRewards.length, 0);
+    assert.equal(finder.player.kills, undefined);
+    return;
+  }
+  aide.call('clear', hit(0));
+  assert.equal(finder.call('reward').raidRewards[0].raidId, raidId);
+  assert.equal(finder.call('list').selfRaid.raid.raidId, next);
+  assert.equal(finder.call('list').selfRaid.raid.parts[0].hp, 1000);
+  assert.equal(finder.player.raid.levels[event.key], 2);
+  assert.equal(aide.call('clear', hit(0)).getLux, 0);
+  assert.equal(finder.call('reward').raidRewards.length, 0);
+  assert.equal(finder.player.kills, 1);
+  aide.call('start', { raidId: next });
+  aide.call('clear', hit(0));
+  assert.equal(finder.call('reward').raidRewards[0].raidId, next);
+  assert.equal(finder.player.kills, 2);
+  assert.equal(finder.player.raid.levels[event.key], 3, 'two distinct victories advance twice');
+}
+replaceClosedRequest(true);
+replaceClosedRequest(false);
+
+function latePriorDay() {
+  event.open = 'daily';
+  now = Date.parse('2026-10-28T06:55:00Z');
+  const { finder, aide, raidId } = expiryPair();
+  aide.call('start', { raidId });
+  now += 21 * 60000;
+  const today = finder.spawn();
+  const occurrence = finder.player.raid.boss.occ;
+  assert.notEqual(today, raidId);
+  finder.call('start', { raidId: today });
+  finder.call('clear', hit(0));
+  assert.equal(finder.player.raid.levels[event.key], 2);
+  aide.call('clear', hit(0));
+  finder.call('reward');
+  assert.equal(finder.player.kills, 2);
+  assert.equal(finder.player.raid.levelOcc[event.key], occurrence, 'late victory preserves the newer day counter');
+  finder.spawn();
+  assert.equal(finder.player.raid.boss.level, 2);
+  delete event.open;
+}
+latePriorDay();

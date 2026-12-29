@@ -373,7 +373,15 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     const finder = !row || row.owner === shared.id;
     const lk = boss.levelKey || boss.key; // a kept raid's boss feeds its own counter (cat:<key>), never the live week's
     const entryOf = (raidIndex().entries || []).find((e) => e.key === boss.key);
-    if (finder && (boss.month === undefined || boss.month === r.levelsMonth)) { r.levels[lk] = Math.min(MAX_LEVEL, boss.level + levelStep(boss, nowMs, entryOf)); (r.levelOcc ||= {})[lk] = boss.occ; } // a boss of an older month does not feed the new one
+    // Occurrences use ISO day keys. A late shared victory must not move back a newer counter.
+    const newerOccurrence = row && r.levelOcc?.[lk] > boss.occ;
+    if (finder && !newerOccurrence && (boss.month === undefined || boss.month === r.levelsMonth)) {
+      // Two earned spawns can share a level if the first fight crosses expiry.
+      const sameRun = row && r.levelOcc?.[lk] === boss.occ;
+      const level = sameRun ? Math.max(r.levels[lk] || FIRST_LEVEL, boss.level) : boss.level;
+      r.levels[lk] = Math.min(MAX_LEVEL, level + levelStep(boss, nowMs, entryOf));
+      (r.levelOcc ||= {})[lk] = boss.occ;
+    }
     r.lastFight = { raidId: boss.raidId, damage: boss.damage || 0 };
     const parts = fight.listView(boss, boss.endsAt - 1, serverTimeAt).raid.parts; // read as alive: a win past the timer counts
     if (finder && r.boss?.raidId === boss.raidId) r.boss = null;
@@ -545,12 +553,18 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
   const storyBoss = (name) => ((storyIndex() || {}).bosses || []).find((b) => b.boss === name && b.available);
   // the boss entry on the fight stage of the quest's world, its Ω with a chance of 1 in `every` (null: none; 1 with force: the Ω itself)
   const storyEntry = (b, stageId, every) => ({ ...b, stageId, rare: b.rare && every ? { ...b.rare, every } : null });
+  // Expired combat stays in the ledger. A new earned spawn can take the local slot
+  // even if a partner never returns to submit their last attempt.
+  function blocksSpawn(r, nowMs) {
+    return r.boss && !(shared?.own?.boss === r.boss && require('./raid-progress').unresolved(shared.own, nowMs));
+  }
+
   // A target raid quest (`fixed`) spawns its boss at the clear whatever the counter; otherwise the counter's rule. A boss alive
   // blocks both; a boss that is not served holds the counter (it spawns at the next quest whose boss is served).
   function storyClear(sq, points) {
     const r = state(), nowMs = realNow();
     if (Number.isFinite(points) && points > 0) r.points += points;
-    if (r.boss) return;
+    if (blocksSpawn(r, nowMs)) return;
     const f = sq.fixed, fb = f && f.stageId && storyBoss(f.boss);
     if (fb && (!f.rare || fb.rare)) {
       if (spawn(r, storyEntry(fb, f.stageId, f.rare ? 1 : null), nowMs)) { log(`[raid] story quest ${sq.n}: target raid ${f.name}`); return; }
@@ -574,7 +588,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     if (!Number.isFinite(points) || points <= 0) return;
     const r = state(), nowMs = realNow();
     r.points += points;
-    if (r.boss || r.points < (bonusAt(entry, nowMs, rules) ? SPAWN_POINTS_BONUS : SPAWN_POINTS)) return;
+    if (blocksSpawn(r, nowMs) || r.points < (bonusAt(entry, nowMs, rules) ? SPAWN_POINTS_BONUS : SPAWN_POINTS)) return;
     // a quest that is not a raid of the week (the kept raid, or one kept until a moment ago): the catalogue counter, so it never
     // reads or moves the level the live week of that entry left (review b597b99)
     // A raid of the week closed by the clock a moment ago (a weekend quest cleared after Sunday 23:59 PT, a showdown boss after
