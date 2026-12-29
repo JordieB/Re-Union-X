@@ -175,7 +175,7 @@ assert.equal(restarted.player.raid.pending[0].mvpId, 0);
 claim(restarted, 300);
 claim(owner, 330);
 assert.equal(restarted.player.kills, 2);
-assert.equal(restarted.call('start', { raidId: next }).raid, undefined);
+assert.equal(restarted.call('start', { raidId: next }).ret.sessionTO, true);
 assert.equal(restarted.player.raid.boss.raidId, other);
 
 function reconnectAndExpiry() {
@@ -188,7 +188,7 @@ function reconnectAndExpiry() {
   assert.equal(resumed.raid.raidId, other, 'a dropped start response must resume the same battle');
   assert.equal(reloaded.player.ap, remaining, 'resume without another debit');
   now += 21 * 60000;
-  assert.equal(restarted.call('start', request).raid, undefined, 'published expired owner cannot start a fresh battle');
+  assert.equal(restarted.call('start', request).raid.raidId, 0, 'published expired owner cannot start a fresh battle');
   assert.equal(reloaded.call('clear', hit(1)).raidTimeStatus, 2);
   assert.equal(reloaded.call('list').raids.length, 0);
   assert.equal(reloaded.call('reward').raidRewards.length, 0);
@@ -451,3 +451,39 @@ function disconnectedAndExpired() {
   assert.equal(guest.call('list').selfRaid.raid.parts[0].hp, 500);
 }
 disconnectedAndExpired();
+
+function staleDeck(result) {
+  now += 3600000;
+  const finder = character(1), guest = character(2);
+  guest.call('notice');
+  const raidId = finder.spawn(), request = { raidId, userKeybladeId: 2, supportUserId: 2 };
+  giveUp(finder, raidId);
+  assert.equal(guest.call('list').raids[0].raid.raidId, raidId);
+  if (result === 'escaped') now += 21 * 60000;
+  else {
+    const winner = result === 'guest' ? guest : finder;
+    winner.call('start', request);
+    winner.call('clear', hit(0));
+  }
+  for (const c of [guest, finder]) {
+    const original = JSON.stringify(c.player);
+    const res = c.call('start', request);
+    assert.equal(res.ret.sessionTO, true, result + ': leave the obsolete deck without a 122 retry loop');
+    assert.equal(res.ret.isRetry, false);
+    assert.equal(res.startRaidData.raidId, 0);
+    assert.equal(res.discovererUserId, 0);
+    assert.equal(res.raid.raidId, 0);
+    assert.equal(res.raid.useAp, 0);
+    assert.deepEqual(res.raid.parts, []);
+    assert.deepEqual(res.supportUsers, []);
+    assert.equal(JSON.stringify(c.player), original, 'no settlement or entry on stale start');
+  }
+  guest.player.left = true;
+  const refused = guest.call('start', request);
+  assert.equal(refused.ret.sessionTO, undefined);
+  assert.equal(refused.discovererUserId, undefined);
+  assert.equal(refused.raid, undefined);
+}
+staleDeck('escaped');
+staleDeck('defeated');
+staleDeck('guest');

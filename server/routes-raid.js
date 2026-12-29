@@ -149,7 +149,11 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       try {
         assistance.deferSave?.(true);
         require('./raid-store').update(assistance, player, db => {
-          shared = require('./raid-session').session(db, assistance, state(), raidUser, realNow(), eligible);
+          const local = rewards.raidState(player);
+          shared = require('./raid-session').session(db, assistance, local, raidUser, realNow(), eligible);
+          // A stale deck should neither enter a fight nor claim a result.
+          if (route === start && shared.closed(Number(args[1]?.raidId))) return unavailable(args[0]);
+          if (shared.own) local.boss = shared.own.boss;
           collect(state());
           route(...args);
         });
@@ -238,6 +242,19 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     raids.sort((a, b) => String(a.raid.timeLeft).localeCompare(String(b.raid.timeLeft)));
     if (r.boss) { r.boss = fight.afterList(r.boss, nowMs); savePlayer(); }
     send(res, 200, { ret: ret(), selfRaid, raids });
+  }
+
+  function unavailable(res) {
+    // 122 has no raidTimeStatus. A partial success makes OK retry the
+    // obsolete request forever. Report the stale session with a full,
+    // anonymous empty envelope so no expired encounter can be entered.
+    const raid = fight.listView(null, realNow(), serverTimeAt).raid;
+    send(res, 200, {
+      ret: { ...ret(), sessionTO: true, isRetry: false },
+      userData: { userPoint: userPointData(serverTime()) },
+      raid, players: [], startRaidData: { raidId: 0, supportUserId: 0, userKeybladeId: 0 },
+      vitalsLog: [], partsLog: [], discovererUserId: 0, campaigns: [], supportUsers: [],
+    });
   }
 
   function start(res, body) {

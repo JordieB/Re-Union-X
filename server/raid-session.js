@@ -37,6 +37,10 @@ function session(db, options, state, user, now, eligible) {
     return row && !row.won && now < row.boss.endsAt && authorized(row) &&
       (row.owner === id || eligible(row.boss));
   }
+  function closed(raidId) {
+    const row = db.raids[raidId];
+    return !!row && (row.won || now >= row.boss.endsAt) && authorized(row);
+  }
   function lookup(raidId) {
     const row = db.raids[raidId];
     return visible(row) ? row : null;
@@ -60,7 +64,6 @@ function session(db, options, state, user, now, eligible) {
   }
   const saved = state.boss && db.raids[state.boss.raidId];
   const own = saved?.owner === id && authorized(saved) ? saved : null;
-  if (own) state.boss = own.boss;
-  return { id, key, party, db, published, publish, requests, lookup, own, user };
+  return { id, key, party, db, published, publish, requests, lookup, closed, own, user };
 }
 module.exports = { session, allocate };
