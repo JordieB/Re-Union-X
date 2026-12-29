@@ -23,18 +23,21 @@ const users = [1, 2].map(userId => ({ userId, name: 'Tester ' + userId, level: 7
 const file = path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'raid-')), 'pair.json');
 const lock = new Int32Array(new SharedArrayBuffer(4));
 let now = Date.parse('2026-10-27T10:00:00Z');
-function character(id) {
-  const player = { ap: 100, lux: 0, titles: [] };
-  const view = () => ({ generation: 'synthetic', createdAt: 42, userId: id, users });
+function character(id, player = { ap: 100, lux: 0, titles: [] }) {
+
+  const view = () => player.left ? null : ({ generation: 'synthetic', createdAt: 42, userId: id, users });
   const api = routes({
     assistance: { file, lock, view, id }, player, savePlayer() {},
     masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event] }),
-    storyWeek: () => ({ shopFrom: date, shopTo: event.end }), realNow: () => now,
+    storyWeek: () => ({ shopFrom: player.week || date, shopTo: player.week || event.end }), realNow: () => now,
     serverTime: () => now, serverTimeAt: ms => ms, clock: { monthIndex: () => 1 },
     raidUser: () => users[id - 1], ret: () => ({}), send: (res, code, body) => { res.data = body; },
     userPointData: () => ({ ap: player.ap }), userDetailData: () => ({}), stageResumptionData: () => ({}),
     apNow: () => player.ap, changeAp: d => { player.ap += d; }, beginBattle: k => { player.deck = k; },
     battlePoints: (p, burst, factor) => { player.lux += p.lux * factor; return p.lux * factor; },
+    rng: () => 0.99, guiltLists: () => ({}), medalCount: () => 0, medalCap: () => 100,
+    inventorySnapshot: () => ({}), grantItem: it => { player.coins = (player.coins || 0) + it.num; },
+    onDefeat: () => { player.kills = (player.kills || 0) + 1; },
     inventoryBlocks: () => ({ userTitles: [] }), supportUsers: () => [], log() {},
   });
   function call(name, body) {
@@ -121,3 +124,51 @@ assert.equal(helper.player.lux, 300);
 const result = owner.call('member', { raidId });
 assert.equal(result.mvpUserId, 2);
 assert.deepEqual(result.cooperators.map(c => c.damage), [0, 1100]);
+
+
+function claim(c, expected) {
+  assert.equal(c.call('reward').raidRewards.length, 1);
+  assert.equal(c.call('reward').raidRewards.length, 0);
+  assert.equal(c.player.coins, expected);
+}
+claim(owner, 180);
+claim(helper, 180);
+assert.equal(owner.player.kills, 1);
+assert.equal(helper.player.kills, 1);
+const giveUp = (c, raidId) => {
+  c.call('start', { raidId });
+  c.call('clear', { parts: [], getPoint: { lux: 0 } });
+};
+const other = helper.spawn(), next = owner.spawn();
+assert.notEqual(other, next);
+giveUp(helper, other);
+giveUp(owner, next);
+assert.equal(owner.call('list').raids.length, 2);
+helper.player.left = true;
+assert.equal(helper.call('list').raids.length, 1);
+assert.equal(helper.call('start', { raidId: next }).raid, undefined);
+helper.player.left = false;
+helper.player.week = '2018-01-01';
+assert.equal(helper.call('list').raids.length, 1, 'another week');
+assert.equal(helper.call('start', { raidId: next }).raid, undefined);
+delete helper.player.week;
+
+const hit = hp => ({ parts: [{ partsId: 1, hp }], getPoint: { lux: 4000000000 } });
+helper.call('start', { raidId: next });
+helper.call('clear', hit(900));
+owner.call('start', { raidId: next });
+helper.call('start', { raidId: next });
+owner.call('clear', hit(0));
+assert.equal(helper.call('list').raids.length, 1);
+assert.equal(helper.call('list').selfRaid.raid.raidId, other);
+const restarted = character(2, JSON.parse(JSON.stringify(helper.player)));
+assert.equal(restarted.call('clear', hit(200)).getLux, 4000000000);
+assert.equal(restarted.call('clear', hit(200)).getLux, 0);
+assert.equal(restarted.player.lux, 8000000300);
+assert.equal(restarted.call('member', { raidId: next }).mvpUserId, 1);
+assert.equal(restarted.player.raid.pending[0].mvpId, 0);
+claim(restarted, 300);
+claim(owner, 330);
+assert.equal(restarted.player.kills, 2);
+assert.equal(restarted.call('start', { raidId: next }).raid, undefined);
+assert.equal(restarted.player.raid.boss.raidId, other);
