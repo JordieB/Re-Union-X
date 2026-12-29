@@ -13,6 +13,7 @@ function session(db, options, state, user, now, eligible) {
   const { id, view, run } = options, peer = 3 - id;
   const key = state.character ||= randomUUID();
   db.profiles[id] = key;
+  if (options.characters) db.profiles[peer] = options.characters[peer - 1];
   const party = view();
   const records = Object.values(db.raids);
   function authorized(row) {

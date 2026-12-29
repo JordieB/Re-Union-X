@@ -1578,7 +1578,9 @@ function ensureUnion() {
 }
 ensureUnion();
 
+var raidSaving;
 function savePlayer() {
+  if (raidSaving) return;
   fs.mkdirSync(path.dirname(SAVE_FILE), { recursive: true });
   fs.writeFileSync(SAVE_FILE + '.tmp', JSON.stringify(player, null, 1));
   fs.renameSync(SAVE_FILE + '.tmp', SAVE_FILE);
@@ -6332,7 +6334,10 @@ function colosseumCoinPoint() {
 }
 var raidRoutes = null; // var: respondStageStart can run before this line
 function raid() {
+  const pair = require('node:worker_threads').workerData?.raids;
   return raidRoutes ??= routesRaid({
+    assistance: pair && { ...pair, id: partyPair.localUserId(), save: SAVE_FILE, view: partyPair.view,
+      deferSave: active => { raidSaving = active; } },
     player, savePlayer, masterRows, raidIndex, realNow, serverTime, serverTimeAt, userPointData, userDetailData, stageResumptionData, inventoryBlocks, inventorySnapshot, send, ret, clock,
     // the Shop week of the story (raid-calendar.js): the same rotation as the Shop and Special tabs, no counter of its own
     storyWeek: () => { const c = storyCtx(); return { shopFrom: c.shopFrom, shopTo: c.shopTo }; },
@@ -6343,8 +6348,11 @@ function raid() {
     // than 2 h (display only, the AP charge stays questApAt's); never in play
     ap0Force: routesRaid.smokeReader(path.join(path.dirname(SAVE_FILE), 'raid_ap0.json'), console.log, 'force'),
     apNow: () => apState().ap, changeAp,
-    raidUser: () => ({ userId: 1, name: player.name, level: luxRankFor(player.lux), userAvatar: userAvatarData() }),
-    supportUsers: (id, now) => { const medal = id && sharedMedalData(now); return medal ? [selfPlayerElement(now, medal)] : []; },
+    raidUser: () => ({ userId: partyPair.localUserId(), name: player.name, level: luxRankFor(player.lux), userAvatar: userAvatarData() }),
+    supportUsers: (id, now) => {
+      const self = () => { const medal = id && sharedMedalData(now); return medal && selfPlayerElement(now, medal); };
+      return questSupport?.select(id, 0, self) ?? [self()].filter(Boolean);
+    },
     guiltLists: () => guiltBurst().lists(),
     battlePoints: raidBattlePoints,
     // Daily 2007, Weekly 3001-3003/3011-3013, Beginner 1023/1024 (conditionId 3 and 6 -> counter 'raid'): one per boss defeated
@@ -7541,6 +7549,11 @@ function respondMultiPost(res, url) {
 // Avvio
 // ---------------------------------------------------------------------------
 function start(attach) {
+  const pair = require('node:worker_threads').workerData?.raids;
+  if (pair && !player.raid?.character) {
+    require('./raid-rewards').raidState(player).character = pair.characters[partyPair.localUserId() - 1];
+    savePlayer();
+  }
   const serveGame = (kind, server, ...binding) => {
     if (typeof attach === 'function') { attach(kind, server); return server; }
     return server.listen(...binding);

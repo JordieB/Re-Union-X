@@ -134,14 +134,17 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       send = (...data) => { reply = data; };
       savePlayer = () => { dirty = true; };
       try {
+        assistance.deferSave?.(true);
         require('./raid-store').update(assistance, player, db => {
           shared = require('./raid-session').session(db, assistance, state(), raidUser, realNow(), eligible);
           collect(state());
           route(...args);
         });
+        assistance.deferSave?.(false);
         if (dirty) persist();
         if (reply) deliver(...reply);
       } finally {
+        assistance.deferSave?.(false);
         shared = null;
         send = deliver;
         savePlayer = persist;

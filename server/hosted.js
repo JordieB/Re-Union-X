@@ -13,6 +13,7 @@ async function start(options = {}) {
     log('[hosted] closed players=0 handlers=0 connections=0');
   });
   try {
+    const raids = require('./raid-store').hosted(options.profiles);
     const udp = require('node:dgram').createSocket('udp4');
     ports.photon = await group.bind(udp, ports.photon);
     const record = line => { if (require('./hosted-record').safe(line)) log(line); };
@@ -27,7 +28,7 @@ async function start(options = {}) {
       const { port1, port2 } = new MessageChannel();
       const worker = new Worker(require.resolve('./hosted-player'), {
         env: { ...process.env, ...player, KHUX_PHOTON_PORT: String(ports.photon) },
-        workerData: { hostedPlayer: true, bridge: port2, ports, support, ranking, arena }, transferList: [port2, support, ranking, arena],
+        workerData: { hostedPlayer: true, raids, bridge: port2, ports, support, ranking, arena }, transferList: [port2, support, ranking, arena],
         stdout: true, stderr: true,
       });
       worker.stdout.resume();
