@@ -15,15 +15,17 @@ function session(db, options, state, user, now, eligible) {
   db.profiles[id] = key;
   if (options.characters) db.profiles[peer] = options.characters[peer - 1];
   const party = view();
+  const application = party?.users?.[1]?.partyApplicantId;
   const records = Object.values(db.raids);
   function authorized(row) {
     if (row.owner === id) return row.characters[id] === key;
     if (!party || row.party !== party.createdAt || row.characters[peer] !== db.profiles[peer]) return false;
-    if (row.generation !== party.generation) {
+    if (row.generation !== party.generation || row.application !== application) {
       // Reopening the hosted pair requires a new, approved membership.
       if (row.run === run || row.characters[id] !== key) return false;
       row.run = run;
       row.generation = party.generation;
+      row.application = application;
     }
     return !row.characters[id] || row.characters[id] === key;
   }
@@ -37,7 +39,7 @@ function session(db, options, state, user, now, eligible) {
   }
   function publish(boss) {
     if (!party || boss.endsAt <= now || !boss.parts[0].hp) return null;
-    const row = { boss, owner: id, party: party.createdAt, run, generation: party.generation,
+    const row = { boss, owner: id, party: party.createdAt, application, run, generation: party.generation,
       characters: { ...db.profiles }, people: { [id]: { user: user(), damage: boss.damage || 0 } } };
     db.raids[boss.raidId] = row;
     return row;

@@ -211,3 +211,29 @@ function interruptedGrant() {
   assert.equal(profile.lux, 15);
 }
 interruptedGrant();
+
+function approvalBoundary() {
+  const scratch = { profiles: { 1: 'alpha', 2: 'beta' }, raids: {}, sequence: 1 };
+  const actor = { character: 'alpha' }, guest = { character: 'beta' };
+  let generation = 'first', slot = 1, run = 'one', approved = true, applicant = 3;
+  function session() {
+    const options = { id: slot, run, view: () => approved && ({ generation, createdAt: 12,
+      users: [{ userId: 1 }, { userId: 2, partyApplicantId: applicant }] }) };
+    return require('./raid-session').session(scratch, options, slot === 1 ? actor : guest, () => users[slot - 1], now, () => true);
+  }
+  session().publish({ raidId: 72, endsAt: now + 1000, parts: [{ hp: 100 }] });
+  slot = 2;
+  assert.ok(session().lookup(72));
+  approved = false;
+  assert.equal(session().lookup(72), null);
+  approved = true;
+  applicant++;
+  assert.equal(session().lookup(72), null, 'replacement request needs a new publication');
+  generation = 'second';
+  assert.equal(session().lookup(72), null, 'new generation on the same host');
+  run = 'two';
+  assert.ok(session().lookup(72), 'same characters approved in a fresh run');
+  guest.character = 'gamma';
+  assert.equal(session().lookup(72), null, 'replaced profile');
+}
+approvalBoundary();
