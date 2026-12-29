@@ -36,6 +36,20 @@ Shared: `Info` = `raidId` uint64, `level`, `useAp`, `timeLeft` and `feverTime` (
   subtract: the server charges at `/raid/start`. At `timeLeft` the map hides the boss; the flee animation needs status 2 once, then 0.
 - **Raid event.** `/stage/event` `events[].eventType` 2 creates the Raid button of the quest list.
 
+## Hosted Party assistance
+
+The two profile workers run independent battles. A first nonlethal finder clear publishes the request to the approved Party, including a zero-damage retreat. The hosted pair uses the same support-medal selection as quests. This mode uses the existing raid endpoints, without Union Cross rooms, network movement or synchronized turns.
+
+These are local restoration decisions. The original protocol still has unanswered questions in the bench notes below.
+
+- The server checks current Party approval and stage availability on list and entry. A helper needs the same playable event tier and occurrence through the current week or their own kept catalog. Story bosses require served stage and enemy rows. Only the finder spends spawn progress, advances their level and receives applicable level gifts.
+- The finder enters once for free. Retries and help cost the boss's configured AP from the request preview. The separate quest schedule still applies. Each attempt carries its own body and point HP snapshot. A later clear subtracts the loss once from the latest HP. Recovered weak points ignore damage from the prior down cycle.
+- Victory, individual defeat missions and any all-points reward go to the participating finder and helpers who removed HP from a part or the main target. Finder and top main-target damage each get the MVP slot, once if identical. Equal totals favor the first to reach that amount. The first terminal hit fixes MVP and the state of the weak points. A qualifying battle already in progress can finish later, report damage and earn personal Lux and rewards. Replaying its clear earns nothing.
+- Use the existing reward tables, coin cutoffs, title handling, item delivery, full-medal-box overflow and event level gifts. Individual Lux still uses the solo calendar and personal boosts. A helper never spends another character's coins or unlocks their boards.
+- The shared file next to the leader profile holds battle state and outstanding participant results. Each worker collects its own results on the next raid request. The host serializes concurrent requests and commits the encounter with a prepared profile save before replying. Restart finishes an interrupted rename if both the original save and prepared copy still match. This file and any adjacent transaction drafts contain private game state.
+
+Run `node server/test-multiplayer.js --raids` with the matching served tables for the raid checks, or omit the flag for the whole suite. The calendar fixture checks can run without the optional private source archive. The two-worker test exercises the served API handlers and saved character balances. Native controls, request flags and reward popups require separate gameplay observation.
+
 ## Data the client dereferences unchecked
 
 - The fight's boss comes from `Info.stageId` -> `stage.raidBoss` -> `raidSetting.bossId`/`rareBossId`, not from `parts[0].raidEnemyId`:
