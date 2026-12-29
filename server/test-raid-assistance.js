@@ -189,3 +189,25 @@ function reconnectAndExpiry() {
   assert.equal(reloaded.call('reward').raidRewards.length, 0);
 }
 reconnectAndExpiry();
+
+// A failed transaction may change Lux and personal progress before committing.
+// A second request in that same worker must retry from the previous balance.
+function interruptedGrant() {
+  const store = require('./raid-store'), profile = { raid: { pending: ['once'] }, lux: 5 };
+  const options = { file: file + '.selection', lock, id: 2 };
+  assert.throws(() => store.update(options, profile, state => {
+    state.sequence++;
+    profile.raid.pending.pop();
+    profile.lux += 10;
+    throw Error('inventory unavailable');
+  }), /inventory unavailable/);
+  assert.deepEqual(profile, { raid: { pending: ['once'] }, lux: 5 });
+  store.update(options, profile, state => {
+    assert.equal(state.sequence, 0);
+    state.sequence++;
+    profile.raid.pending.pop();
+    profile.lux += 10;
+  });
+  assert.equal(profile.lux, 15);
+}
+interruptedGrant();

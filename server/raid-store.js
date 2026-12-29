@@ -49,8 +49,10 @@ function update({ file, lock, id, save }, player, action) {
     if (left <= 0) throw Error('Raid update timed out');
     Atomics.wait(lock, 0, Atomics.load(lock, 0), Math.min(left, 50));
   }
+  let original, committed = false;
   try {
     const state = read(file);
+    original = structuredClone(player);
     delete state.pending;
     const previous = JSON.stringify(state);
     const result = action(state);
@@ -66,8 +68,19 @@ function update({ file, lock, id, save }, player, action) {
     const temp = file + '.' + randomUUID();
     fs.writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' });
     fs.renameSync(temp, file);
+    committed = true;
     if (save) fs.renameSync(prepared, save);
     return result;
+  } catch (error) {
+    if (committed) {
+      // The next host must finish recovery before a later write can discard
+      // this receipt. A worker exit also stops its sibling via hosted.js.
+      if (require('node:worker_threads').workerData?.hostedPlayer) process.exit(1);
+    } else if (original) {
+      for (const field of Object.keys(player)) delete player[field];
+      Object.assign(player, original);
+    }
+    throw error;
   } finally {
     Atomics.store(lock, 0, 0);
     Atomics.notify(lock, 0);
