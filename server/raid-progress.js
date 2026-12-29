@@ -13,7 +13,7 @@ function enter(session, row, state, now) {
 
 function top(row) {
   const order = Object.keys(row.people);
-  return Number(order.sort((a, b) => row.people[b].main - row.people[a].main ||
+  return Number(order.sort((a, b) => (row.people[b].main || 0) - (row.people[a].main || 0) ||
     row.people[a].reached - row.people[b].reached)[0]);
 }
 
