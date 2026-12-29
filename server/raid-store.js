@@ -26,7 +26,7 @@ function recover(file, profiles) {
 function hosted(profiles) {
   const file = profiles[0] + '.raids.json';
   recover(file, profiles);
-  return { file, lock: new Int32Array(new SharedArrayBuffer(4)) };
+  return { file, run: randomUUID(), lock: new Int32Array(new SharedArrayBuffer(4)) };
 }
 
 // Only the two synchronous web workers enter this section. No network
