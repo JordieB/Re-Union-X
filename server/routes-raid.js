@@ -156,6 +156,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
           if (shared.own) local.boss = shared.own.boss;
           collect(state(), route === reward);
           route(...args);
+          shared.retain(reply?.[2]);
         });
         assistance.deferSave?.(false);
         if (dirty) persist();

@@ -545,3 +545,37 @@ function pendingOffline(slot) {
 }
 pendingOffline(1);
 pendingOffline(2);
+
+function boundedJournal() {
+  const a = character(1), b = character(2, { ap: 1000, lux: 0, titles: [] });
+  b.call('notice');
+  const held = a.spawn();
+  giveUp(a, held);
+  b.call('list');
+  now += 21 * 60000;
+  a.call('list');
+
+  const won = [];
+  for (let i = 0; i < 34; i++) {
+    a.player.ap = 100;
+    const raidId = a.spawn();
+    giveUp(a, raidId);
+    b.call('start', { raidId });
+    b.call('clear', hit(0));
+    won.push(raidId);
+    assert.equal(a.call('reward').raidRewards.length, 1);
+    if (!i) continue; // hold the first reward through a later win
+    const result = b.call('reward');
+    assert.equal(result.raidRewards.length, i === 1 ? 2 : 1);
+    for (const { raidId } of result.raidRewards)
+      assert.equal(b.call('member', { raidId }).cooperators.length, 2);
+  }
+  assert.equal(b.call('start', { raidId: held }).ret.sessionTO, true, 'old displayed deck can still exit');
+  for (let i = 0; i < 10; i++) b.call('list');
+  const savedRows = JSON.parse(require('node:fs').readFileSync(file, 'utf8')).raids;
+  assert.ok([held, ...won].filter(id => savedRows[id]).length <= 2, 'paid, superseded history stays bounded');
+  assert.equal(a.call('member', { raidId: won.at(-1) }).cooperators.length, 2);
+  assert.equal(a.call('reward').raidRewards.length, 0);
+  assert.equal(b.call('reward').raidRewards.length, 0);
+}
+boundedJournal();

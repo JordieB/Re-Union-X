@@ -73,8 +73,26 @@ function session(db, options, state, user, now, eligible) {
       .map(({ boss, people }) => ({ raid: fight.listView(boss, now, fmt).raid,
         discoverer: people[peer].user, isRelief: 1, isEntry: Number(!!people[id]) }));
   }
+  // Keep every live battle and unsettled participant. After that, preserve
+  // only encounters the two clients can still reference from their saved
+  // state, visible deck or last batch of reward popups. No timer for claims.
+  function retain(reply) {
+    const views = db.views ||= {};
+    const view = views[id] ||= {};
+    const ids = items => items.map(item => item.raidId);
+    view.held = [state.boss?.raidId, state.attempt?.raidId, state.lastFight?.raidId,
+      ...ids(state.pending || [])].filter(Boolean);
+    if (reply?.raids) view.menu = ids(reply.raids.map(r => r.raid));
+    if (reply?.raidRewards?.length) view.results = ids(reply.raidRewards);
+    const retained = new Set(Object.values(views).flatMap(v => [...v.held, ...v.menu || [], ...v.results || []]));
+    for (const [raidId, row] of Object.entries(db.raids)) {
+      if (retained.has(Number(raidId)) || (!row.won && row.boss.endsAt > now)) continue;
+      const waiting = Object.values(row.people).some(p => p.playing || (row.won && !p.paid));
+      if (!waiting) delete db.raids[raidId];
+    }
+  }
   const saved = state.boss && db.raids[state.boss.raidId];
   const own = saved?.owner === id && authorized(saved) ? saved : null;
-  return { id, key, party, db, published, publish, renew, requests, lookup, closed, own, user };
+  return { id, key, party, db, published, publish, renew, requests, lookup, closed, own, retain, user };
 }
 module.exports = { session, allocate };
