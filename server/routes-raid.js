@@ -237,12 +237,21 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     // The fight is played for free and ends as an escape at /raid/clear.
     const late = same && !alive(boss, nowMs);
     const open = same && !late;
+    // /clear carries no raid ID. A new, authorized encounter is the
+    // boundary for abandoning a disconnected attempt against a closed raid.
+    const old = r.attempt && shared?.db.raids[r.attempt.raidId];
+    const abandoned = old && (old.won || nowMs >= old.boss.endsAt || !shared.lookup(r.attempt.raidId));
     const ap = open && !resume ? fight.listView(boss, nowMs, serverTimeAt).raid.useAp : 0;
-    if (!(open || late) || apNow() < ap || (r.attempt && !resume) || (shared && r.boss?.fighting)) {
+    if (!(open || late) || apNow() < ap || (r.attempt && !resume && !abandoned) || (shared && r.boss?.fighting)) {
       // Missing fields on purpose: the client stops here with an error, so it cannot play a fight the server does not
       // count. Only a stale screen gets here: the client checks the AP of the list before asking.
       log(`[raid] start refused: raidId ${body?.raidId}, boss ${boss?.raidId}, AP ${apNow()} of ${ap}`);
       return send(res, 200, { ret: ret(), userData: { userPoint: userPointData(now) } });
+    }
+    if (abandoned) {
+      old.people[shared.id].playing = false;
+      delete r.attempt;
+      collect(r);
     }
     if (ap) changeAp(-ap);
     if (late) log(`[raid] start after the timer (boss ${boss.raidId}): free fight, ends as an escape`);

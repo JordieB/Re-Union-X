@@ -237,3 +237,21 @@ function approvalBoundary() {
   assert.equal(session().lookup(72), null, 'replaced profile');
 }
 approvalBoundary();
+
+// After quitting while inside an expired help attempt, choosing a different
+// encounter must not keep that old attempt open forever.
+function leaveAttempt() {
+  const caller = character(1), partner = character(2);
+  partner.call('list');
+  const old = caller.spawn();
+  giveUp(caller, old);
+  assert.equal(partner.call('start', { raidId: old }).raid.raidId, old);
+  now += 30 * 60000;
+  partner.call('list');
+  const fresh = partner.spawn();
+  assert.equal(partner.call('start', { raidId: fresh }).raid.raidId, fresh);
+  partner.call('clear', hit(400));
+  assert.equal(partner.call('list').selfRaid.raid.parts[0].hp, 400);
+  assert.equal(caller.call('reward').raidRewards.length, 0);
+}
+leaveAttempt();
