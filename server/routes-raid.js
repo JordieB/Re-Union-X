@@ -230,14 +230,15 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     const r = state(), nowMs = realNow(), now = serverTime();
     dropOrphan(r);
     const row = shared?.lookup(Number(body?.raidId));
-    const boss = row?.boss || r.boss;
+    const boss = row?.boss || (!shared?.own && r.boss);
+    const resume = row && row.boss.raidId === r.attempt?.raidId;
     const same = !!boss && Number(body?.raidId) === boss.raidId;
     // The deck screen left open over the timer: refusing it is «200 ERROR :122», and OK resends it forever (bench 2-11).
     // The fight is played for free and ends as an escape at /raid/clear.
     const late = same && !alive(boss, nowMs);
     const open = same && !late;
-    const ap = open ? fight.listView(boss, nowMs, serverTimeAt).raid.useAp : 0;
-    if (!(open || late) || apNow() < ap || r.attempt || (shared && r.boss?.fighting)) {
+    const ap = open && !resume ? fight.listView(boss, nowMs, serverTimeAt).raid.useAp : 0;
+    if (!(open || late) || apNow() < ap || (r.attempt && !resume) || (shared && r.boss?.fighting)) {
       // Missing fields on purpose: the client stops here with an error, so it cannot play a fight the server does not
       // count. Only a stale screen gets here: the client checks the AP of the list before asking.
       log(`[raid] start refused: raidId ${body?.raidId}, boss ${boss?.raidId}, AP ${apNow()} of ${ap}`);
@@ -245,22 +246,31 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     }
     if (ap) changeAp(-ap);
     if (late) log(`[raid] start after the timer (boss ${boss.raidId}): free fight, ends as an escape`);
-    else if (row) require('./raid-progress').enter(shared, row, r, nowMs);
+    else if (row) {
+      if (!resume) {
+        require('./raid-progress').enter(shared, row, r, nowMs);
+        r.attempt.deck = Number(body?.userKeybladeId) || 0;
+        r.attempt.support = Number(body?.supportUserId) || 0;
+        r.attempt.raid = fight.listView(boss, nowMs, serverTimeAt).raid;
+      }
+    }
     else fight.startFight(boss, nowMs);
     if (!row) boss.fighting = late ? 'late' : true; // /raid/clear has no raidId: this is how it knows a fight is running
-    beginBattle(body?.userKeybladeId);
+    const deck = r.attempt?.deck ?? body?.userKeybladeId;
+    const support = r.attempt?.support ?? (Number(body?.supportUserId) || 0);
+    if (!resume) beginBattle(deck);
     savePlayer();
     send(res, 200, {
       ret: ret(),
       userData: { userPoint: userPointData(now) },
-      raid: { ...fight.listView(boss, nowMs, serverTimeAt).raid, useAp: ap },
+      raid: { ...(r.attempt?.raid || fight.listView(boss, nowMs, serverTimeAt).raid), useAp: ap },
       players: [],
-      startRaidData: { raidId: boss.raidId, supportUserId: Number(body?.supportUserId) || 0, userKeybladeId: Number(body?.userKeybladeId) || 0 },
+      startRaidData: { raidId: boss.raidId, supportUserId: support, userKeybladeId: Number(deck) || 0 },
       vitalsLog: [],
       partsLog: [],
       discovererUserId: row?.owner || shared?.id || USER_ID,
       campaigns: campaignIds(nowMs),
-      supportUsers: supportUsers(Number(body?.supportUserId) || 0, now),
+      supportUsers: supportUsers(support, now),
     });
   }
 

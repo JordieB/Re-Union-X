@@ -172,3 +172,20 @@ claim(owner, 330);
 assert.equal(restarted.player.kills, 2);
 assert.equal(restarted.call('start', { raidId: next }).raid, undefined);
 assert.equal(restarted.player.raid.boss.raidId, other);
+
+function reconnectAndExpiry() {
+  const request = { raidId: other };
+  const paid = owner.call('start', request);
+  assert.equal(paid.raid.useAp, 10);
+  const remaining = owner.player.ap;
+  const reloaded = character(1, JSON.parse(JSON.stringify(owner.player)));
+  const resumed = reloaded.call('start', request);
+  assert.equal(resumed.raid.raidId, other, 'a dropped start response must resume the same battle');
+  assert.equal(reloaded.player.ap, remaining, 'resume without another debit');
+  now += 21 * 60000;
+  assert.equal(restarted.call('start', request).raid, undefined, 'published expired owner cannot start a fresh battle');
+  assert.equal(reloaded.call('clear', hit(1)).raidTimeStatus, 2);
+  assert.equal(reloaded.call('list').raids.length, 0);
+  assert.equal(reloaded.call('reward').raidRewards.length, 0);
+}
+reconnectAndExpiry();
