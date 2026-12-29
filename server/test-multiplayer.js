@@ -6,6 +6,8 @@ const { tmpdir } = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 // Keep separate processes for the game clock, route singletons and worker hooks.
+const raidTests = ['raid-assistance', 'raid-fight', 'raid-rewards', 'raid-calendar', 'raid-pages'];
+const raidTables = ['raid-routes', 'raid-boards'];
 const unit = [
   'multi-routes', 'multi-clear', 'multi-schedule', 'multi-boards', 'multi-pages', 'multi-talk',
   'pvp-rules', 'pvp-opponents', 'pvp-preremove', 'pvp-routes', 'party-term',
@@ -13,7 +15,7 @@ const unit = [
   'party-ui', 'party-window', 'party-clock', 'party-pacing', 'party-contention', 'party-worker',
   'party-waiting', 'native-stage', 'party-lux', 'weekly-lux',
   'hosted-bridge', 'hosted-calendar', 'hosted-cli', 'hosted-dispatch', 'hosted-frames',
-  'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support', 'raid-assistance',
+  'hosted-game', 'hosted-listen', 'hosted-profiles', 'hosted-pvp', 'quest-support',
   'cross-coins', 'weekly', 'combined', 'waiting', 'gameplay-boundary', 'stock-coop-composition',
   'interrupted-clear', 'colosseum-routes',
   'burst-zero-served', 'burst-zero-fallback',
@@ -51,7 +53,7 @@ function copy(relative, target) {
 
 function installTables(target) {
   const files = [
-    'multi_events', 'multi_boards', 'multi_poi', 'special', 'boosters', 'gacha_catalog', 'stage_poi',
+    'raids', 'raid_models', 'raid_notices', 'raid_maps', 'multi_events', 'multi_boards', 'multi_poi', 'special', 'boosters', 'gacha_catalog', 'stage_poi',
   ].map(name => 'game_data/' + name + '.json');
   const schema = require('../recon/out/master_types_ww431.json');
   for (const table of Object.keys(schema)) files.push('master_data/' + table + '.json');
@@ -65,7 +67,7 @@ const root = fs.mkdtempSync(path.join(tmpdir(), 'multiplayer-'));
 try {
   const cwd = path.join(root, 'server');
   fs.mkdirSync(cwd);
-  const scripts = [...unit, ...local, ...tables].map(name => 'test-' + name + '.js');
+  const scripts = [...raidTests, ...raidTables, ...unit, ...local, ...tables].map(name => 'test-' + name + '.js');
   scripts.push('test-party-retry.js', 'test-native-match.js', 'test-native-events.js', 'test-party-ticks.js');
   fs.mkdirSync(path.join(cwd, 'test-fixtures'));
   for (const name of fs.readdirSync(path.join(__dirname, 'test-fixtures'))) {
@@ -90,6 +92,13 @@ try {
   }
   const installed = ['master_data', 'game_data'].some(dir => fs.existsSync(path.join(__dirname, dir)));
   if (installed) installTables(cwd);
+  run(raidTests, cwd);
+  if (installed) run(raidTables, cwd);
+  if (process.argv.includes('--raids')) {
+    if (!installed) throw Error('The raid integration checks need served tables');
+    console.log('PASS raid assistance');
+    return;
+  }
   console.log('Unit tests and isolated regressions');
   run(unit, cwd);
   console.log('Two-player loopback integration');

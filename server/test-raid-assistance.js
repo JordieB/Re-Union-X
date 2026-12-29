@@ -101,3 +101,18 @@ function overlap() {
   assert.equal(row.people[2].damage, 500);
 }
 overlap();
+
+assert.equal(helper.player.ap, 90);
+assert.equal(owner.player.ap, 100);
+helper.call('start', { raidId });
+helper.call('clear', { parts: [{ partsId: 1, hp: 0 }, { partsId: 2, hp: 0 }], getPoint: { lux: 100 } });
+assert.equal(owner.call('list').raids.length, 0, 'winner must remove the request from both lists');
+assert.equal(owner.player.raid.levels[event.key], 2);
+assert.equal(helper.player.raid.levels[event.key], undefined);
+assert.equal(owner.player.raid.pending.length, 1);
+assert.equal(helper.player.raid.pending.length, 1);
+assert.equal(helper.player.ap, 80);
+assert.equal(helper.player.lux, 300);
+const result = owner.call('member', { raidId });
+assert.equal(result.mvpUserId, 2);
+assert.deepEqual(result.cooperators.map(c => c.damage), [0, 1100]);
