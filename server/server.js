@@ -7549,11 +7549,6 @@ function respondMultiPost(res, url) {
 // Avvio
 // ---------------------------------------------------------------------------
 function start(attach) {
-  const pair = require('node:worker_threads').workerData?.raids;
-  if (pair && !player.raid?.character) {
-    require('./raid-rewards').raidState(player).character = pair.characters[partyPair.localUserId() - 1];
-    savePlayer();
-  }
   const serveGame = (kind, server, ...binding) => {
     if (typeof attach === 'function') { attach(kind, server); return server; }
     return server.listen(...binding);
@@ -7771,6 +7766,12 @@ function colosseumProjection() {
 // Loading a save can initialize Coliseum routes before the channel exists.
 if (weeklyBoard) colosseumMemo = null;
 weeklyBoard?.publish();
+
+const savedPair = require('node:worker_threads').workerData?.raids;
+if (savedPair && !player.raid?.character) {
+  require('./raid-rewards').raidState(player).character = savedPair.characters[partyPair.localUserId() - 1];
+  savePlayer();
+}
 
 if (require.main === module) start();
 module.exports = { SESSION, parseBody, start, route, multi };
