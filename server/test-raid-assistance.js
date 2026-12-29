@@ -22,14 +22,14 @@ const tables = {
 const users = [1, 2].map(userId => ({ userId, name: 'Tester ' + userId, level: 7, userAvatar: {} }));
 const file = path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'raid-')), 'pair.json');
 const lock = new Int32Array(new SharedArrayBuffer(4));
-let application = 9;
+let application = 9, generationTag = 'synthetic', hostRun = 'first';
 let now = Date.parse('2026-10-27T10:00:00Z');
 function character(id, player = { ap: 100, lux: 0, titles: [] }) {
 
-  const view = () => player.left ? null : ({ generation: 'synthetic', createdAt: 42, userId: id, users: [users[0], { ...users[1], partyApplicantId: application }] });
+  const view = () => player.left ? null : ({ generation: generationTag, createdAt: 42, userId: id, users: [users[0], { ...users[1], partyApplicantId: application }] });
   const api = routes({
     rules: player.rules,
-    assistance: { file, lock, view, id }, player, savePlayer() {},
+    assistance: { file, lock, view, id, run: hostRun }, player, savePlayer() {},
     masterRows: name => tables[name] || [], raidIndex: () => ({ entries: [event] }),
     storyWeek: () => ({ shopFrom: player.week || date, shopTo: player.week || event.end }), realNow: () => now,
     serverTime: () => now, serverTimeAt: ms => ms, clock: { monthIndex: () => 1 },
@@ -629,3 +629,18 @@ function overlappingSnapshots() {
   run(false, true);
 }
 overlappingSnapshots();
+
+function membershipAfterReload() {
+  const finder = character(1), guest = character(2);
+  guest.call('notice');
+  const request = finder.spawn();
+  giveUp(finder, request);
+  const saved = [finder, guest].map(c => JSON.parse(JSON.stringify(c.player)));
+  generationTag = 'new';
+  hostRun = 'restarted';
+  application++;
+  const leader = character(1, saved[0]);
+  assert.equal(leader.call('list').raids[0].isRelief, 1, 'a renewed pair sees the owner flag before the helper refreshes');
+  assert.equal(character(2, saved[1]).call('list').raids[0].raid.raidId, request);
+}
+membershipAfterReload();

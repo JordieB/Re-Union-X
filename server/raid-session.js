@@ -18,7 +18,14 @@ function session(db, options, state, user, now, eligible) {
   const application = party?.users?.[1]?.partyApplicantId;
   const records = Object.values(db.raids);
   function authorized(row) {
-    if (row.owner === id) return row.characters[id] === key;
+    if (row.owner === id) {
+      if (row.characters[id] !== key) return false;
+      // On first refresh after reboot the helper may still be offline.
+      // The host has checked both save identities before opening either slot.
+      if (row.run !== run && party && row.party === party.createdAt &&
+          row.characters[peer] && row.characters[peer] === db.profiles[peer]) renew(row);
+      return true;
+    }
     if (!party || row.party !== party.createdAt || row.characters[peer] !== db.profiles[peer]) return false;
     if (row.generation !== party.generation || row.application !== application) {
       // Reopening the hosted pair requires a new, approved membership.
