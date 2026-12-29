@@ -168,6 +168,10 @@ Use the hosted pair and approved Party above. The finder spawns the boss by clea
 
 The first attempt is free for the finder. Each retry and each helper attempt costs the displayed boss AP. Quest AP follows the separate event schedule. Damage persists on the shared boss. Each player keeps the Lux from their own battle. Check Quests for results and rewards. Only the finder advances that boss's level.
 
+If the request expires or another member wins while your deck is still open, choosing Start can show the native inactivity alert. Press OK once to return to the title and reconnect. This deliberately ends the stale session without charging entry AP. An attempt already underway can still finish. Open Quests after reconnecting to collect any earned results.
+
+Leaving the Party hides the old invitation. If the same two characters rejoin in the same run, the finder can request help on that boss again by completing another nonlethal attempt.
+
 Keep the two save copies and the private `.raids.json` file beside the leader save together across restarts. Restore them as a set with both players stopped. Keep the same slot order and approve membership again in the fresh run directory. The server can resume a dropped start on the same boss without charging twice. [Settlement rules and verification](docs/notes/raid.md#hosted-party-assistance)
 
 ### Bench workflow
