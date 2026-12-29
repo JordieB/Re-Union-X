@@ -232,7 +232,8 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     forceSmoke(r, nowMs);
     dropOrphan(r);
     const selfRaid = fight.listView(r.boss, nowMs, serverTimeAt);
-    const raids = alive(r.boss, nowMs) ? [{ raid: selfRaid.raid, discoverer: raidUser(), isRelief: 0, isEntry: 0 }] : [];
+    const relief = shared?.published(shared.own) && shared.own?.boss.raidId === r.boss?.raidId;
+    const raids = alive(r.boss, nowMs) ? [{ raid: selfRaid.raid, discoverer: raidUser(), isRelief: relief ? 1 : 0, isEntry: 0 }] : [];
     if (shared) raids.push(...shared.requests(serverTimeAt));
     raids.sort((a, b) => String(a.raid.timeLeft).localeCompare(String(b.raid.timeLeft)));
     if (r.boss) { r.boss = fight.afterList(r.boss, nowMs); savePlayer(); }

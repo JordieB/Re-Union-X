@@ -52,9 +52,11 @@ function character(id, player = { ap: 100, lux: 0, titles: [] }) {
 const owner = character(1), helper = character(2);
 const raidId = owner.spawn();
 assert.equal(helper.call('notice').raidNotice.isOthersRaid, 0);
+assert.equal(owner.call('list').raids[0].isRelief, 0, 'unpublished encounter');
 owner.call('start', { raidId, userKeybladeId: 3 });
 owner.call('clear', { parts: [], getPoint: { lux: 0 } });
 assert.equal(helper.call('notice').raidNotice.isOthersRaid, 1, 'Giving up should publish the active Party request');
+assert.equal(owner.call('list').raids[0].isRelief, 1, 'finder sees the published help request');
 const requests = helper.call('list').raids;
 assert.equal(requests.length, 1);
 assert.equal(requests[0].discoverer.userId, 1);
