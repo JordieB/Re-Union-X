@@ -113,9 +113,40 @@ const usableCount = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 
 const usableParts = (parts) => (Array.isArray(parts) ? parts.filter((p) => p && usableCount(p.hp)) : []);
 const damageOf = (parts) => parts.reduce((sum, p) => sum + (usableCount(p.damage) ? Number(p.damage) : 0), 0);
 
-function routesRaid({ player, savePlayer, masterRows, raidIndex, storyWeek, smokeKey = () => null, ap0Force = () => null, realNow, serverTime, serverTimeAt, userPointData, userDetailData, stageResumptionData, inventoryBlocks,
+function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, storyWeek, smokeKey = () => null, ap0Force = () => null, realNow, serverTime, serverTimeAt, userPointData, userDetailData, stageResumptionData, inventoryBlocks,
   inventorySnapshot, send, ret, clock, apNow, changeAp, raidUser, supportUsers, guiltLists, battlePoints, onDefeat = () => {}, beginBattle, grantItem, addPresent, medalCount, medalCap,
   stageState, webBase, rng = Math.random, log = console.log, rules = windows.DEFAULT }) {
+  let shared = null;
+  function eligible(boss) {
+    if (!masterRows('stage').some(s => s.stageId === boss.stageId) ||
+        !boss.parts.every(p => enemyRow(p.raidEnemyId))) return false;
+    if (boss.key.startsWith('story/')) return storyIndex()?.bosses?.some(b => b.available && b.key === boss.key);
+    return [...currentEntries(), ...keptEntries()].some(e =>
+      e.key === boss.key && e.stageId === boss.stageId && occOf(e, realNow()) === boss.occ);
+  }
+  // Keep the same synchronous response contract. Only hosted requests need
+  // a transaction. Hold the response until the journal and profile agree.
+  function transaction(route) {
+    if (!assistance) return route;
+    return (...args) => {
+      const deliver = send, persist = savePlayer;
+      let reply, dirty = false;
+      send = (...data) => { reply = data; };
+      savePlayer = () => { dirty = true; };
+      try {
+        require('./raid-store').update(assistance, player, db => {
+          shared = require('./raid-session').session(db, assistance, state(), raidUser, realNow(), eligible);
+          route(...args);
+        });
+        if (dirty) persist();
+        if (reply) deliver(...reply);
+      } finally {
+        shared = null;
+        send = deliver;
+        savePlayer = persist;
+      }
+    };
+  }
   // Boss levels reset to LV 1 at the start of every month (original rule, notice 17888), and a boss that comes back in a later week starts at LV 1 again (notice 74823): the real-clock month of the server
   // (clock.monthIndex, 1st 00:00 PST = 08:00 UTC, as Spirit Training). A boss alive keeps its level; levelsMonth is the month
   // the stored levels belong to.
@@ -185,6 +216,8 @@ function routesRaid({ player, savePlayer, masterRows, raidIndex, storyWeek, smok
     dropOrphan(r);
     const selfRaid = fight.listView(r.boss, nowMs, serverTimeAt);
     const raids = alive(r.boss, nowMs) ? [{ raid: selfRaid.raid, discoverer: raidUser(), isRelief: 0, isEntry: 0 }] : [];
+    if (shared) raids.push(...shared.requests(serverTimeAt));
+    raids.sort((a, b) => String(a.raid.timeLeft).localeCompare(String(b.raid.timeLeft)));
     if (r.boss) { r.boss = fight.afterList(r.boss, nowMs); savePlayer(); }
     send(res, 200, { ret: ret(), selfRaid, raids });
   }
@@ -352,7 +385,7 @@ function routesRaid({ player, savePlayer, masterRows, raidIndex, storyWeek, smok
     const r = state(), nowMs = realNow();
     forceSmoke(r, nowMs);
     dropOrphan(r);
-    send(res, 200, { ret: ret(), raidNotice: { isSelfRaid: alive(r.boss, nowMs) ? 1 : 0, isOthersRaid: 0 } });
+    send(res, 200, { ret: ret(), raidNotice: { isSelfRaid: alive(r.boss, nowMs) ? 1 : 0, isOthersRaid: shared?.requests(serverTimeAt).length ? 1 : 0 } });
   }
 
   // catalog: the boss of the kept raid (Raid Catalog), with its own level counter cat:<key> (user 02-11): it starts at LV 1 and
@@ -376,6 +409,7 @@ function routesRaid({ player, savePlayer, masterRows, raidIndex, storyWeek, smok
     r.boss = fight.newBoss({ key: entry.key, tier: entry.tier, stageId: entry.stageId, enemy: body, level, upMinutes: fighter.upMinutes, useAp: fighter.useAp, nowMs,
       partRows: partRows.map((x) => ({ raidEnemyId: x.raidEnemyId, weakness: x.weakness, hp: atLevel(x, 'hp', level), attribute: x.attribute, rare: x.rare })),
       hasStartDemo: !!model.start, hasEscapeDemo: !!model.escape });
+    if (shared) r.boss.raidId = require('./raid-session').allocate(shared.db, nowMs);
     r.boss.month = monthOf(nowMs); r.boss.occ = occ;
     if (rare) r.boss.rare = rare.boss;
     if (lk !== entry.key) r.boss.levelKey = lk;
@@ -538,7 +572,8 @@ function routesRaid({ player, savePlayer, masterRows, raidIndex, storyWeek, smok
     return entry ? questApAt(entry, realMs, rules) : null;
   }
 
-  return { list, start, clear, reward, member, notice, onStageClear, events, stageAp, campaignIds, boardIds, monthOf, keep, unkeep, catalogCtx };
+  return { list: transaction(list), start: transaction(start), clear: transaction(clear), reward: transaction(reward),
+    member: transaction(member), notice: transaction(notice), onStageClear: transaction(onStageClear), events, stageAp, campaignIds, boardIds, monthOf, keep, unkeep, catalogCtx };
 }
 
 // Bench smoke file (save/raid_smoke.json {"key": ...}, written by tmp/raid_p2/smoke_raids.ps1 before every model): only a
