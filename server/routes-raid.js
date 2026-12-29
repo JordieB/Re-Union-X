@@ -223,15 +223,17 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
   }
 
   function start(res, body) {
-    const r = state(), nowMs = realNow(), now = serverTime(), boss = r.boss;
+    const r = state(), nowMs = realNow(), now = serverTime();
     dropOrphan(r);
-    const same = !!r.boss && Number(body?.raidId) === boss.raidId;
+    const row = shared?.lookup(Number(body?.raidId));
+    const boss = row?.boss || r.boss;
+    const same = !!boss && Number(body?.raidId) === boss.raidId;
     // The deck screen left open over the timer: refusing it is «200 ERROR :122», and OK resends it forever (bench 2-11).
     // The fight is played for free and ends as an escape at /raid/clear.
     const late = same && !alive(boss, nowMs);
     const open = same && !late;
     const ap = open ? fight.listView(boss, nowMs, serverTimeAt).raid.useAp : 0;
-    if (!(open || late) || apNow() < ap) {
+    if (!(open || late) || apNow() < ap || r.attempt || (shared && r.boss?.fighting)) {
       // Missing fields on purpose: the client stops here with an error, so it cannot play a fight the server does not
       // count. Only a stale screen gets here: the client checks the AP of the list before asking.
       log(`[raid] start refused: raidId ${body?.raidId}, boss ${boss?.raidId}, AP ${apNow()} of ${ap}`);
@@ -239,8 +241,9 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     }
     if (ap) changeAp(-ap);
     if (late) log(`[raid] start after the timer (boss ${boss.raidId}): free fight, ends as an escape`);
+    else if (row) require('./raid-progress').enter(shared, row, r, nowMs);
     else fight.startFight(boss, nowMs);
-    boss.fighting = late ? 'late' : true; // /raid/clear has no raidId: this is how it knows a fight is running
+    if (!row) boss.fighting = late ? 'late' : true; // /raid/clear has no raidId: this is how it knows a fight is running
     beginBattle(body?.userKeybladeId);
     savePlayer();
     send(res, 200, {
@@ -251,7 +254,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       startRaidData: { raidId: boss.raidId, supportUserId: Number(body?.supportUserId) || 0, userKeybladeId: Number(body?.userKeybladeId) || 0 },
       vitalsLog: [],
       partsLog: [],
-      discovererUserId: USER_ID,
+      discovererUserId: row?.owner || shared?.id || USER_ID,
       campaigns: campaignIds(nowMs),
       supportUsers: supportUsers(Number(body?.supportUserId) || 0, now),
     });
@@ -315,7 +318,18 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     const r = state(), nowMs = realNow(), now = serverTime(), boss = r.boss;
     const titlesBefore = new Set(player.titles || []);
     let raidTimeStatus = NO_RAID, getLux = 0;
-    if (boss?.fighting === 'late') {
+    let reliefFlag = 0;
+    if (shared && r.attempt) {
+      const { attempt } = r, { id, key, db } = shared;
+      const row = db.raids[attempt.raidId];
+      delete r.attempt;
+      if (row?.characters[id] === key && row.people[id]?.playing) {
+        const result = require('./raid-progress').finish(row, id, attempt, usableParts(body?.parts), nowMs);
+        raidTimeStatus = result.raidTimeStatus;
+        getLux = battlePoints(body?.getPoint, body?.burst, luxFactorOf(row.boss, entryOfKey(row.boss.key), nowMs, rules));
+      }
+      savePlayer();
+    } else if (boss?.fighting === 'late') {
       boss.fighting = false;
       raidTimeStatus = fight.RAID_TIME_ESCAPED;
       getLux = battlePoints(body?.getPoint, body?.burst, luxFactorOf(boss, entryOfKey(boss.key), nowMs, rules));
@@ -328,6 +342,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       raidTimeStatus = out.raidTimeStatus;
       getLux = battlePoints(body?.getPoint, body?.burst, luxFactorOf(boss, entryOfKey(boss.key), nowMs, rules));
       if (out.victory) bossDefeated(r, boss, out.allPoints, nowMs);
+      else if (shared?.publish(boss)) reliefFlag = 1;
       savePlayer();
     } else log(`[raid] clear with no fight running (boss ${boss?.raidId ?? 'none'}): nothing changes`);
     const inv = inventoryBlocks(now);
@@ -335,7 +350,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
       ret: ret(),
       userData: { userPoint: userPointData(now), userDetail: userDetailData(), stageResumption: stageResumptionData() },
       raidTimeStatus,
-      reliefFlag: 0,
+      reliefFlag,
       userSkills: inv.userSkills,
       // only the titles of this fight: the client opens one popup per entry (I-220)
       userTitles: inv.userTitles.filter((t) => !titlesBefore.has(t.titleId) && (player.titles || []).includes(t.titleId)),
