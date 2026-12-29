@@ -41,6 +41,13 @@ function top(row) {
     row.people[a].reached - row.people[b].reached)[0]);
 }
 
+// The entry timer closes the list. The last admitted attempt still
+// decides the outcome, even if it finishes after the timer.
+function unresolved(row, now) {
+  return !!row && !row.won && now >= row.boss.endsAt &&
+    Object.values(row.people).some(person => person.playing);
+}
+
 // Convert the individual's final HP into a delta against the exact snapshot
 // served to them. A recovered point belongs to a new generation.
 function finish(row, id, attempt, parts, now) {
@@ -73,6 +80,7 @@ function finish(row, id, attempt, parts, now) {
     row.mvp = top(row);
     row.all = result.allPoints;
   }
+  if (unresolved(row, now)) result.raidTimeStatus = fight.RAID_TIME_GIVE_UP;
   return result;
 }
-module.exports = { enter, finish, top, firstHit };
+module.exports = { enter, finish, top, firstHit, unresolved };

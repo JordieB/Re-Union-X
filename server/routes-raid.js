@@ -153,7 +153,7 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
           shared = require('./raid-session').session(db, assistance, local, raidUser, realNow(), eligible);
           // A stale deck should neither enter a fight nor claim a result.
           if (route === start && shared.closed(Number(args[1]?.raidId))) return unavailable(args[0]);
-          if (shared.own) local.boss = shared.own.boss;
+          if (shared.own) local.boss = shared.own.won ? null : shared.own.boss;
           collect(state(), route === reward);
           route(...args);
           shared.retain(reply?.[2]);
@@ -236,12 +236,16 @@ function routesRaid({ assistance, player, savePlayer, masterRows, raidIndex, sto
     const r = state(), nowMs = realNow();
     forceSmoke(r, nowMs);
     dropOrphan(r);
-    const selfRaid = fight.listView(r.boss, nowMs, serverTimeAt);
+    // Status ESCAPE is terminal in the native results screen. Do not
+    // consume that demo until no one can still win the admitted fight.
+    const held = shared?.own && shared.own.boss === r.boss &&
+      require('./raid-progress').unresolved(shared.own, nowMs);
+    const selfRaid = fight.listView(held ? null : r.boss, nowMs, serverTimeAt);
     const relief = shared?.published(shared.own) && shared.own?.boss.raidId === r.boss?.raidId;
     const raids = alive(r.boss, nowMs) ? [{ raid: selfRaid.raid, discoverer: raidUser(), isRelief: relief ? 1 : 0, isEntry: 0 }] : [];
     if (shared) raids.push(...shared.requests(serverTimeAt));
     raids.sort((a, b) => String(a.raid.timeLeft).localeCompare(String(b.raid.timeLeft)));
-    if (r.boss) { r.boss = fight.afterList(r.boss, nowMs); savePlayer(); }
+    if (r.boss && !held) { r.boss = fight.afterList(r.boss, nowMs); savePlayer(); }
     send(res, 200, { ret: ret(), selfRaid, raids });
   }
 
