@@ -75,7 +75,7 @@ from the widget names the client looks up, and from reference images of the time
 - **Shop and progression:** Moogle Shop; the Shop with the original banners (789 deals with their guarantees, pity, weekly
   rotation, seasonal banners, a kept banner and a filterable catalog); Profile, Missions and Limited campaigns, pet, Lux levels
   up to 999, the Special tab with its catalog.
-- **Raids** (solo and [hosted Party assistance](#party-raid-assistance)), complete since 6 November: all **194** worldwide raids of 2016–2021 (424 tiers, 501 Raid Boards), every boss
+- **Raids** (solo), complete since 6 November: all **194** worldwide raids of 2016–2021 (424 tiers, 501 Raid Boards), every boss
   restored (45 models, some reconstructed and approved), the original banners and a Details page per raid, weekly raids
   following the Story, story raid bosses in quests 4–825, Raid Coins and a Raid Catalog. One raid rule is not original
   (Monday–Friday the original AP, Saturday–Sunday 0 AP, Lux x2 and Bonus Time all day).
@@ -163,6 +163,8 @@ For a private session, use the same revision and game data on both machines with
 4. Press Ctrl+C to stop. Restart with the same save copies in the same order and a fresh run directory. Rejoin the Party and ready both players again.
 
 #### Party raid assistance
+
+This branch adds asynchronous help to the existing solo encounters. The hosted pair can test the support request and individual result screens.
 
 Use the hosted pair and approved Party above. The finder spawns the boss by clearing an eligible quest. Finish an attempt without defeating it, including Give Up, to request help. The other player can open the raid list and choose that boss with their own deck. For an event, both characters need the same playable tier and occurrence in their current week or kept raids. The finder can be offline while help is in progress.
 
