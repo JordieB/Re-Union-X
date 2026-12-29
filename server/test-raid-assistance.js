@@ -579,3 +579,53 @@ function boundedJournal() {
   assert.equal(b.call('reward').raidRewards.length, 0);
 }
 boundedJournal();
+
+function overlapThroughMember() {
+  const finder = character(1), guest = character(2);
+  guest.call('notice');
+  const raidId = finder.spawn();
+  giveUp(finder, raidId);
+  for (const c of [finder, guest]) c.call('start', { raidId });
+  const part = (hp, damage) => ({ parts: [{ partsId: 2, hp, damage }], getPoint: { lux: 0 } });
+  finder.call('clear', part(0, 130));
+  guest.call('clear', part(35, 65));
+  assert.equal(guest.call('list').raids[0].raid.parts[1].hp, 0);
+  assert.equal(guest.call('clear', part(35, 65)).getLux, 0);
+  for (const c of [finder, guest]) {
+    const totals = c.call('member', { raidId }).cooperators.map(p => p.damage);
+    assert.deepEqual(totals, [130, 65], 'member preserves both weak-point observations');
+  }
+}
+overlapThroughMember();
+
+
+function overlappingSnapshots() {
+  const progress = require('./raid-progress'), fight = require('./raid-fight');
+  const run = (recovered, terminal) => {
+    const row = { boss: { raidId: 88, parts: [{ partsId: 1, hp: 1000, maxHp: 1000, downAt: 0 },
+      { partsId: 2, hp: 100, maxHp: 100, downAt: 0 }], endsAt: 2000000, fights: 1 },
+      characters: {}, people: {} };
+    function attempt(id, time) {
+      const state = {};
+      progress.enter({ id, key: String(id), user: () => ({ userId: id }) }, row, state, time);
+      return state.attempt;
+    }
+    const first = attempt(1, 15), peer = attempt(2, 16);
+    const partsId = terminal ? 1 : 2;
+    const time = recovered ? fight.DOWN_MS + 22 : 22;
+    progress.finish(row, 1, first, [{ partsId, hp: 0, damage: 1500 }], 20);
+    if (recovered) attempt(1, time);
+    progress.finish(row, 2, peer, [{ partsId, hp: 0, damage: 129 }], time);
+    assert.equal(row.people[2].damage, 129);
+    assert.equal(row.people[2].main || 0, 0);
+    if (terminal) assert.equal(row.mvp, 1);
+    else {
+      assert.equal(row.boss.parts[1].hp, recovered ? 50 : 0);
+      assert.equal(row.people[2].applied || 0, 0);
+    }
+  };
+  run(false, false);
+  run(true, false);
+  run(false, true);
+}
+overlappingSnapshots();

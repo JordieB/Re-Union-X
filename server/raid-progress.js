@@ -54,6 +54,9 @@ function finish(row, id, attempt, parts, now) {
     if (!sent || !before || !Number.isSafeInteger(Number(sent.hp))) return;
     const damage = Math.max(0, before.hp - Number(sent.hp));
     if (!damage) return;
+    // Both clients may have attacked this part before either reported.
+    // Its personal result survives a peer break, even across recovery.
+    person.damage += displayDamage(sent.damage, damage);
     if (part.downAt !== before.downAt && !row.won) return;
     const applied = row.won ? damage : Math.min(part.hp, damage);
     if (!row.won && !index && applied) {
@@ -61,7 +64,6 @@ function finish(row, id, attempt, parts, now) {
       person.reached = row.turn = (row.turn || 0) + 1;
     }
     person.applied = (person.applied || 0) + applied;
-    person.damage += displayDamage(sent.damage, applied);
     if (applied && !row.won) changes.push({ partsId: part.partsId, hp: part.hp - applied });
   });
   if (row.won) return { victory: true, allPoints: row.all, raidTimeStatus: PARTY_WIN };
